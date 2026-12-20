@@ -809,6 +809,21 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
   const [prefs,setPrefs]=useState(me?.settings||{theme:'dark',glow:'default',logo:'default',defaultFeed:'all',showAcademic:true,mutedReels:true});
   const [pw,setPw]=useState({currentPassword:'',newPassword:''});
   const [busy,setBusy]=useState(false);
+  const [updateInfo,setUpdateInfo]=useState(null);
+  const [checking,setChecking]=useState(false);
+
+  const checkUpdates=async()=>{
+    setChecking(true);
+    try{
+      const r=await fetch(API_BASE+'/api/version',{cache:'no-store'});
+      const d=await r.json();
+      setUpdateInfo(d);
+      if('caches' in window){const keys=await caches.keys();await Promise.all(keys.map(k=>caches.delete(k)));}
+      flash(`Updated to v${d.version}! Reloading...`);
+      setTimeout(()=>window.location.reload(),900);
+    }catch{flash('Could not reach update server');}
+    setChecking(false);
+  };
 
   useEffect(()=>{if(me?.settings)setPrefs(me.settings);},[me?.settings]);
 
@@ -930,6 +945,27 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
         </div>
         <div><button className="btn small">Update password</button></div>
       </form>
+
+      <div className="card set-card">
+        <div className="row-between">
+          <div>
+            <h3>App Updates</h3>
+            <small>Pull new features instantly without uninstalling</small>
+          </div>
+          <button type="button" className="btn small" disabled={checking} onClick={checkUpdates}>
+            {checking?'Updating...':'Check & Update'}
+          </button>
+        </div>
+        {updateInfo&&(
+          <div className="hint">
+            <b>Latest: v{updateInfo.version}</b> — {updateInfo.features?.join(' · ')}
+          </div>
+        )}
+        <div className="row-between">
+          <small>Need native Android updates (new launcher icons)?</small>
+          <a className="btn small ghost" href={(API_BASE||'https://campusgram-production.up.railway.app')+'/Quadra.apk'} target="_blank" rel="noreferrer">Download APK</a>
+        </div>
+      </div>
 
       <div className="card set-card row-between">
         <div><h3>Session</h3><small>Signed in to {me?.college}</small></div>

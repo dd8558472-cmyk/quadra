@@ -179,6 +179,12 @@ app.post('/api/auth/login',a(async(req,res)=>{
   res.json({token:sign(u),user:meView(u)});
 }));
 
+app.get('/api/version',(req,res)=>res.json({
+  version:'1.3.0',
+  features:['8 Cartoon Mascot App Logos','5 Radium Glows (Light & Dark)','Principal & Faculty Dashboard','24h Stories, Polls & Bookmarks'],
+  apkUrl:'/Quadra.apk'
+}));
+
 app.get('/api/me',auth,(req,res)=>res.json(meView(req.user)));
 
 app.put('/api/me',auth,upload.single('avatar'),a(async(req,res)=>{
