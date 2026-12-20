@@ -1,11 +1,74 @@
 require('dotenv').config();
 const express=require('express'),mongoose=require('mongoose'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),cors=require('cors'),multer=require('multer'),path=require('path'),fs=require('fs');
-const app=express();app.use(cors(),express.json());
+const app=express();
+app.disable('x-powered-by');
+app.set('trust proxy',1);
+
+const ALLOWED_ORIGINS=new Set([
+  'https://campusgram-production.up.railway.app',
+  'https://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://localhost:5000'
+]);
+app.use(cors({
+  origin:(origin,cb)=>cb(null,!origin||ALLOWED_ORIGINS.has(origin)),
+  methods:['GET','POST','PUT','DELETE'],
+  allowedHeaders:['Content-Type','Authorization']
+}));
+
+app.use((req,res,next)=>{
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection','0');
+  if(req.secure||req.headers['x-forwarded-proto']==='https'){
+    res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+app.use(express.json({limit:'100kb'}));
+
+const sanitize=v=>{
+  if(Array.isArray(v))return v.map(sanitize);
+  if(v&&typeof v==='object'){
+    const out={};
+    for(const [k,val] of Object.entries(v)){
+      if(!k.startsWith('$')&&!k.includes('.'))out[k]=sanitize(val);
+    }
+    return out;
+  }
+  return v;
+};
+app.use((req,res,next)=>{
+  if(req.body&&typeof req.body==='object')req.body=sanitize(req.body);
+  if(req.query&&typeof req.query==='object')req.query=sanitize(req.query);
+  next();
+});
+
+const rateLimit=(max,windowMs,msg)=>{
+  const hits=new Map();
+  setInterval(()=>{const now=Date.now();for(const [k,v] of hits)if(v.reset<now)hits.delete(k);},windowMs).unref();
+  return(req,res,next)=>{
+    const ip=req.ip||'unknown',now=Date.now();
+    let rec=hits.get(ip);
+    if(!rec||rec.reset<now){rec={count:0,reset:now+windowMs};hits.set(ip,rec);}
+    if(++rec.count>max)return res.status(429).json({error:msg||'Too many requests, try again later'});
+    next();
+  };
+};
+app.use('/api',rateLimit(200,60*1000,'Too many requests. Please slow down.'));
+const authLimit=rateLimit(15,15*60*1000,'Too many attempts. Please wait 15 minutes.');
+
 const uploadsDir=path.join(__dirname,'uploads');
-fs.mkdirSync(uploadsDir,{recursive:true});app.use('/uploads',express.static(uploadsDir));
+fs.mkdirSync(uploadsDir,{recursive:true});
+app.use('/uploads',express.static(uploadsDir,{setHeaders:res=>res.setHeader('X-Content-Type-Options','nosniff')}));
 const upload=multer({
-  storage:multer.diskStorage({destination:uploadsDir,filename:(r,f,cb)=>cb(null,Date.now()+'-'+Math.round(Math.random()*1e6)+path.extname(f.originalname))}),
-  limits:{fileSize:25*1024*1024},fileFilter:(r,f,cb)=>cb(null,/^(image|video)\//.test(f.mimetype))});
+  storage:multer.diskStorage({destination:uploadsDir,filename:(r,f,cb)=>cb(null,Date.now()+'-'+Math.round(Math.random()*1e6)+path.extname(f.originalname).toLowerCase())}),
+  limits:{fileSize:25*1024*1024},
+  fileFilter:(r,f,cb)=>cb(null,/^(image|video)\//.test(f.mimetype)&&/\.(jpe?g|png|gif|webp|mp4|webm|mov)$/i.test(f.originalname))
+});
 const SECRET=process.env.JWT_SECRET||'dev-secret';
 const FREE=['gmail.com','yahoo.com','outlook.com','hotmail.com','icloud.com','proton.me'];
 const CATEGORIES=['General','Events & Fests','Clubs','Study & Notes','Lost & Found','Memes','Shoutouts'];
@@ -74,7 +137,7 @@ const Notification=mongoose.model('Notification',new mongoose.Schema({
 }));
 
 const err=(res,c,m)=>res.status(c).json({error:m});
-const a=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(e=>err(res,e.code===11000?400:500,e.code===11000?'That username or email is already taken':e.message));
+const a=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(e=>err(res,e.code===11000?400:500,e.code===11000?'That username or email is already taken':'Something went wrong'));
 const auth=async(req,res,next)=>{
   try{const {id}=jwt.verify((req.headers.authorization||'').split(' ')[1],SECRET);req.user=await User.findById(id);if(!req.user)throw 0;next();}
   catch{err(res,401,'Please log in again');}
@@ -156,14 +219,17 @@ const getStorageStats=()=>{
   }catch{return{fileCount:0,storageMB:0};}
 };
 
-app.post('/api/auth/register',a(async(req,res)=>{
+app.post('/api/auth/register',authLimit,a(async(req,res)=>{
   const {password='',name='',department='',year='',role='student'}=req.body,email=(req.body.email||'').trim().toLowerCase(),username=(req.body.username||'').trim().toLowerCase();
   if(!/^\S+@\S+\.\S+$/.test(email))return err(res,400,'Enter a valid email');
   const college=email.split('@')[1];
   if(process.env.ALLOW_ANY_EMAIL!=='true'&&FREE.includes(college))return err(res,400,'Use your college email to join');
   if(!/^[a-z0-9_.]{3,20}$/.test(username))return err(res,400,'Username: 3 to 20 letters, numbers, dots or underscores');
-  if(password.length<6)return err(res,400,'Password must be at least 6 characters');
+  if(password.length<6||password.length>100)return err(res,400,'Password must be 6 to 100 characters');
   const safeRole=['student','teacher','principal'].includes(role)?role:'student';
+  if(safeRole==='principal'&&await User.exists({college,role:'principal'})){
+    return err(res,400,'This college already has a Principal. Ask your Principal to assign your role.');
+  }
   const u=await User.create({
     email,username,college,name:name.trim()||username,role:safeRole,
     department:String(department).trim().slice(0,50),
@@ -173,7 +239,7 @@ app.post('/api/auth/register',a(async(req,res)=>{
   res.json({token:sign(u),user:meView(u)});
 }));
 
-app.post('/api/auth/login',a(async(req,res)=>{
+app.post('/api/auth/login',authLimit,a(async(req,res)=>{
   const u=await User.findOne({email:(req.body.email||'').trim().toLowerCase()});
   if(!u||!(await bcrypt.compare(req.body.password||'',u.hash)))return err(res,400,'Wrong email or password');
   res.json({token:sign(u),user:meView(u)});
@@ -235,10 +301,10 @@ app.post('/api/me/upgrade',auth,a(async(req,res)=>{
   res.json(meView(req.user));
 }));
 
-app.put('/api/me/password',auth,a(async(req,res)=>{
+app.put('/api/me/password',auth,authLimit,a(async(req,res)=>{
   const {currentPassword='',newPassword=''}=req.body;
   if(!(await bcrypt.compare(currentPassword,req.user.hash)))return err(res,400,'Current password is incorrect');
-  if(newPassword.length<6)return err(res,400,'New password must be at least 6 characters');
+  if(newPassword.length<6||newPassword.length>100)return err(res,400,'New password must be 6 to 100 characters');
   req.user.hash=await bcrypt.hash(newPassword,10);
   await req.user.save();
   res.json({ok:true});
@@ -298,7 +364,12 @@ app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
   res.json(shape(await getPost(p._id),req.user));
 }));
 
-const own=async(req,res)=>{const p=await getPost(req.params.id);if(!p||p.college!==req.user.college){err(res,404,'Post not found');return null;}return p;};
+const own=async(req,res)=>{
+  if(!mongoose.isValidObjectId(req.params.id)){err(res,400,'Invalid post ID');return null;}
+  const p=await getPost(req.params.id);
+  if(!p||p.college!==req.user.college){err(res,404,'Post not found');return null;}
+  return p;
+};
 
 app.post('/api/posts/:id/like',auth,a(async(req,res)=>{
   const p=await own(req,res);if(!p)return;const id=String(req.user._id);
