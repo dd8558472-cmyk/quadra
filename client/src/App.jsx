@@ -698,6 +698,8 @@ function Notifications({token,openUser,openPost,onRead}){
             {n.type==='like'&&'liked your post'}
             {n.type==='comment'&&`commented: "${n.text}"`}
             {n.type==='follow'&&'started following you'}
+            {n.type==='reel'&&`posted a new reel${n.text?`: "${n.text}"`:''}`}
+            {n.type==='story'&&'added to their story'}
             <div className="hint">{ago(n.createdAt)}</div>
           </div>
         </button>

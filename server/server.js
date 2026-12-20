@@ -215,6 +215,13 @@ const notify=async(college,recipient,actor,type,post=null,text='')=>{
   if(String(recipient)===String(actor))return;
   await Notification.create({college,recipient,actor,type,post,text:text.slice(0,80)});
 };
+const notifyFollowers=async(user,type,post=null,text='')=>{
+  const followers=(user.followers||[]).filter(id=>String(id)!==String(user._id));
+  if(!followers.length)return;
+  await Notification.insertMany(followers.map(recipient=>({
+    college:user.college,recipient,actor:user._id,type,post,text:String(text||'').slice(0,80)
+  })));
+};
 
 const cleanupUploads=async()=>{
   try{
@@ -435,6 +442,7 @@ app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
     taggedUser,
     poll
   });
+  if(type==='reel')await notifyFollowers(req.user,'reel',p._id,p.caption);
   res.json(shape(await getPost(p._id),req.user));
 }));
 
@@ -522,6 +530,7 @@ app.get('/api/stories',auth,a(async(req,res)=>{
 app.post('/api/stories',auth,upload.single('media'),a(async(req,res)=>{
   if(!req.file)return err(res,400,'Choose a photo or video for your story');
   const s=await Story.create({college:req.user.college,author:req.user._id,media:req.file.filename,caption:(req.body.caption||'').slice(0,120)});
+  await notifyFollowers(req.user,'story',null,s.caption);
   res.json({id:s._id});
 }));
 
