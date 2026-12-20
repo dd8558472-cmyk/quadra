@@ -946,6 +946,21 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
   const [updateInfo,setUpdateInfo]=useState(null);
   const [checking,setChecking]=useState(false);
   const [locBusy,setLocBusy]=useState(false);
+  const [notifPerm,setNotifPerm]=useState(typeof Notification!=='undefined'?Notification.permission:'unsupported');
+
+  const allowNotifications=async()=>{
+    if(typeof Notification==='undefined')return flash('Notifications not supported on this device');
+    try{
+      const res=await Notification.requestPermission();
+      setNotifPerm(res);
+      if(res==='granted'){
+        flash('Notifications enabled!');
+        try{new Notification('Quadra',{body:'You will now get alerts for reels, stories, likes & comments!',icon:'/quadra-logo.jpg'});}catch{}
+      }else if(res==='denied'){
+        flash('Notifications blocked. Enable them in phone/browser Settings.');
+      }
+    }catch{flash('Could not request notification permission');}
+  };
 
   const allowLocation=async()=>{
     setLocBusy(true);
@@ -1081,6 +1096,16 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
 
       <div className="card set-card row-between">
         <div>
+          <h3>Notifications</h3>
+          <small>{notifPerm==='granted'?'Allowed — alerts active for reels, stories & likes':notifPerm==='denied'?'Blocked — allow notifications in your phone/browser settings':'Allow notifications for new reels, stories, likes & comments'}</small>
+        </div>
+        <button type="button" className={'btn small'+(notifPerm==='granted'?' ghost':'')} onClick={allowNotifications}>
+          {notifPerm==='granted'?'Enabled':'Allow Notifications'}
+        </button>
+      </div>
+
+      <div className="card set-card row-between">
+        <div>
           <h3>Location Access</h3>
           <small>{me?.location?`Current: 📍 ${me.location}`:'Allow location to tag places on your posts & profile'}</small>
         </div>
@@ -1172,8 +1197,29 @@ export default function App(){
     if(token&&!me)api('/me','GET',null,token).then(setMe).catch(x=>x.status===401&&logout());
   },[token]);
 
+  const lastNotifId=useRef(null);
   useEffect(()=>{
-    if(token)api('/notifications','GET',null,token).then(d=>setUnread(d.unread)).catch(()=>{});
+    if(!token)return;
+    const poll=()=>{
+      api('/notifications','GET',null,token).then(d=>{
+        setUnread(d.unread);
+        const top=d.items?.[0];
+        if(top&&!top.read&&lastNotifId.current&&top.id!==lastNotifId.current&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
+          const who=top.actor?.username||'Someone';
+          const msg=top.type==='like'?`${who} liked your post`
+            :top.type==='comment'?`${who} commented: "${top.text}"`
+            :top.type==='follow'?`${who} started following you`
+            :top.type==='reel'?`${who} posted a new reel`
+            :top.type==='story'?`${who} added to their story`
+            :'New activity on Quadra';
+          try{new Notification('Quadra',{body:msg,icon:'/quadra-logo.jpg'});}catch{}
+        }
+        if(top)lastNotifId.current=top.id;
+      }).catch(()=>{});
+    };
+    poll();
+    const iv=setInterval(poll,20000);
+    return()=>clearInterval(iv);
   },[token,tick,view.v]);
 
   const openUser=u=>{setModal(null);setView({v:'profile',u});};
