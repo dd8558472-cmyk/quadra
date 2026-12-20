@@ -85,24 +85,8 @@ const LogoMark=({logoId='default',s=32})=>{
   const mascot=MASCOT_LOGOS.find(x=>x.id===logoId);
   if(mascot)return <img src={`/logos/${mascot.id}.jpg`} alt={mascot.name} width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
   const m=GLOW_MODES.find(x=>x.id===logoId);
-  if(!m)return <img src="/quadra-logo.jpg" alt="Quadra logo" width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
-  const gid=`qlogo-${m.id}-${s}`;
-  return(
-    <svg width={s} height={s} viewBox="0 0 36 36" aria-hidden="true" style={{flex:'none',filter:`drop-shadow(0 0 8px ${m.dot})`}}>
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={m.c1}/>
-          <stop offset="100%" stopColor={m.c2}/>
-        </linearGradient>
-      </defs>
-      <rect width="36" height="36" rx="10" fill="#080808" stroke={`url(#${gid})`} strokeWidth="1.5"/>
-      <rect x="8" y="8" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`}/>
-      <rect x="19.5" y="8" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`} fillOpacity=".82"/>
-      <rect x="8" y="19.5" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`} fillOpacity=".82"/>
-      <rect x="19.5" y="19.5" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`}/>
-      <path d="M24 24l6 6" stroke={`url(#${gid})`} strokeWidth="4" strokeLinecap="round"/>
-    </svg>
-  );
+  if(m)return <img src={`/logos/${m.id}.jpg`} alt={m.name} width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none',boxShadow:`0 0 10px ${m.dot}`}}/>;
+  return <img src="/quadra-logo.jpg" alt="Quadra logo" width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
 };
 
 const Logo=({logoId='default'})=>(
