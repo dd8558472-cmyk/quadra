@@ -22,7 +22,7 @@ const P={
   eye:'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   star:'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z'
 };
-const CATEGORIES=['All','Announcements','General','Events & Fests','Clubs','Study & Notes','Lost & Found','Memes','Shoutouts'];
+const CATEGORIES=['All','Announcements','General','Events','Clubs','Study & Notes','Art & Design','Memes','Shoutouts'];
 const POST_CATS=CATEGORIES.slice(2);
 const FREE_MODES=[
   {id:'light',name:'Light Mode'},
@@ -83,7 +83,9 @@ const Avatar=({u,s=36})=>u?.avatar
   ?<img className="av" style={{width:s,height:s}} src={mediaUrl(u.avatar)} alt=""/>
   :<span className="av ph" style={{width:s,height:s,fontSize:s*.42}}>{(u?.username||'?')[0].toUpperCase()}</span>;
 
-const LogoMark=({logoId='default',s=32})=>{
+const LogoMark=({logoId='default',s=32,extraLogos=[]})=>{
+  const custom=extraLogos.find(x=>x.id===logoId);
+  if(custom)return <img src={mediaUrl(custom.image)} alt={custom.name} width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
   const mascot=MASCOT_LOGOS.find(x=>x.id===logoId);
   if(mascot)return <img src={`/logos/${mascot.id}.jpg`} alt={mascot.name} width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
   const m=GLOW_MODES.find(x=>x.id===logoId);
@@ -91,9 +93,9 @@ const LogoMark=({logoId='default',s=32})=>{
   return <img src="/quadra-logo.jpg" alt="Quadra logo" width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
 };
 
-const Logo=({logoId='default'})=>(
+const Logo=({logoId='default',extraLogos=[]})=>(
   <div className="logo">
-    <LogoMark logoId={logoId} s={32}/>
+    <LogoMark logoId={logoId} s={32} extraLogos={extraLogos}/>
     Quadra
   </div>
 );
@@ -152,18 +154,18 @@ function Auth({onAuth}){
     <main className="auth">
       <section>
         <Logo/>
-        <h1>Your campus, in <span>photos, reels &amp; polls.</span></h1>
-        <p>Share moments, fest updates, study notes, and 24-hour stories with people from your college only.</p>
+        <h1>Your world, in <span>photos, reels &amp; polls.</span></h1>
+        <p>Share moments, stories, reels, polls, and updates with everyone on Quadra.</p>
         <div className="auth-pills">
           <span className="auth-pill">24h Stories</span>
-          <span className="auth-pill">Campus Polls</span>
+          <span className="auth-pill">Interactive Polls</span>
           <span className="auth-pill">Reels &amp; Photos</span>
-          <span className="auth-pill">College-Only</span>
+          <span className="auth-pill">Open for Everyone</span>
         </div>
       </section>
       <form className="card auth-card" onSubmit={submit}>
-        <h2>{mode==='register'?'Join your campus':'Welcome back'}</h2>
-        <label>College email<input type="email" required value={f.email} onChange={set('email')} placeholder="you@college.edu"/></label>
+        <h2>{mode==='register'?'Join Quadra':'Welcome back'}</h2>
+        <label>Email<input type="email" required value={f.email} onChange={set('email')} placeholder="you@email.com"/></label>
         {mode==='register'&&<>
           <div className="row-2">
             <label>Full name<input value={f.name} onChange={set('name')} placeholder="Vishwa"/></label>
@@ -377,7 +379,7 @@ function Feed({type,token,me,flash,openUser,openPost,onAddStory,onOpenStory}){
       <StoriesBar stories={stories} me={me} onAddStory={onAddStory} onOpenStory={s=>onOpenStory(s,load)}/>
       <div className="feed-bar">
         <div className="seg" role="tablist" aria-label="Feed scope">
-          <button type="button" role="tab" aria-selected={scope==='all'} className={scope==='all'?'on':''} onClick={()=>setScope('all')}>All Campus</button>
+          <button type="button" role="tab" aria-selected={scope==='all'} className={scope==='all'?'on':''} onClick={()=>setScope('all')}>All Posts</button>
           <button type="button" role="tab" aria-selected={scope==='following'} className={scope==='following'?'on':''} onClick={()=>setScope('following')}>Following</button>
           <button type="button" role="tab" aria-selected={scope==='favorites'} className={scope==='favorites'?'on':''} onClick={()=>setScope('favorites')}>★ Favorites</button>
         </div>
@@ -396,7 +398,7 @@ function Feed({type,token,me,flash,openUser,openPost,onAddStory,onOpenStory}){
   );
 }
 
-function CreateModal({open,me,token,onClose,onDone,flash}){
+function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
   const [file,setFile]=useState(null);
   const [caption,setCaption]=useState('');
   const [category,setCategory]=useState('General');
@@ -481,6 +483,18 @@ function CreateModal({open,me,token,onClose,onDone,flash}){
             <div className="row-between">
               <div><b>Pin to top of feed</b><small>Keep this post at the top of the campus feed</small></div>
               <Toggle checked={pinned} label="Pin to top" onChange={setPinned}/>
+            </div>
+          </div>
+        )}
+        {stickers.length>0&&(
+          <div>
+            <span className="hint" style={{display:'block',marginBottom:6}}>Add a sticker to caption</span>
+            <div className="pills">
+              {stickers.map(s=>(
+                <button key={s.id} type="button" className="pill" onClick={()=>setCaption(c=>(c+' '+s.name).trim())}>
+                  <img src={mediaUrl(s.image)} alt={s.name} width="18" height="18" style={{verticalAlign:'middle',borderRadius:4,marginRight:4}}/>{s.name}
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -642,7 +656,7 @@ function Search({token,openUser}){
   return(
     <section className="search">
       <input className="card" autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="Search classmates by name, username, or department" aria-label="Search people"/>
-      <p className="subhead">{q.trim()?'Search results':'People at your college'}</p>
+      <p className="subhead">{q.trim()?'Search results':'People on Quadra'}</p>
       {r.map(u=>(
         <button key={u.username} className="card who row" onClick={()=>openUser(u.username)}>
           <div className="who">
@@ -769,8 +783,10 @@ function Toggle({checked,onChange,label}){
   );
 }
 
-function UpgradeModal({open,pendingUpgrade,token,onClose,onUpgraded,flash}){
+function UpgradeModal({open,pendingUpgrade,token,onClose,onUpgraded,flash,config}){
   const [busy,setBusy]=useState(false);
+  const price=config?.proPrice??49;
+  const payUrl=config?.paymentLink||'';
   const activate=async()=>{
     setBusy(true);
     try{
@@ -795,7 +811,7 @@ function UpgradeModal({open,pendingUpgrade,token,onClose,onUpgraded,flash}){
           <h1 id="pro-title">Unlock Quadra Pro</h1>
           <button type="button" className="ic" aria-label="Close" onClick={onClose}><Icon n="close"/></button>
         </header>
-        <p className="hint">Upgrade to <b>Quadra Pro</b> to unlock all <b>5 Radium Glow themes</b> (Light &amp; Dark) and all <b>5 Radium Glowing App Logos</b>:</p>
+        <p className="hint">Upgrade to <b>Quadra Pro</b> to unlock all <b>5 Radium Glow themes</b> (Light &amp; Dark) and premium <b>App Logos</b>:</p>
         <div className="theme-grid">
           {GLOW_MODES.map(m=>(
             <div key={m.id} className={'theme-opt'+(pendingUpgrade?.glow===m.id||pendingUpgrade?.logo===m.id?' on':'')}>
@@ -805,15 +821,185 @@ function UpgradeModal({open,pendingUpgrade,token,onClose,onUpgraded,flash}){
           ))}
         </div>
         <div className="pro-box">
-          <div><b>Quadra Pro Monthly</b><small className="hint" style={{display:'block'}}>5 Radium Glows + 5 Glowing App Logos · ₹49 / month</small></div>
-          <button type="button" className="btn small" disabled={busy} onClick={activate}>{busy?'Activating...':'Pay ₹49/mo & Unlock'}</button>
+          <div><b>Quadra Pro Monthly</b><small className="hint" style={{display:'block'}}>5 Radium Glows + Pro App Logos · ₹{price} / month</small></div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+            {payUrl&&<a className="btn small" href={payUrl} target="_blank" rel="noreferrer">Pay ₹{price}</a>}
+            <button type="button" className={'btn small'+(payUrl?' ghost':'')} disabled={busy} onClick={activate}>
+              {busy?'Activating...':payUrl?"I've Paid · Activate":`Pay ₹${price}/mo & Unlock`}
+            </button>
+          </div>
         </div>
       </div>
     </Modal>
   );
 }
 
-function Settings({me,token,onMe,flash,logout,onUpgrade}){
+function AdminPortal({flash}){
+  const [adminKey,setAdminKey]=useState(localStorage.getItem('cg_admin_key')||'');
+  const [authed,setAuthed]=useState(false);
+  const [data,setData]=useState(null);
+  const [price,setPrice]=useState(49);
+  const [payLink,setPayLink]=useState('');
+  const [logoName,setLogoName]=useState('');
+  const [logoFree,setLogoFree]=useState(false);
+  const [logoFile,setLogoFile]=useState(null);
+  const [logoUrl,setLogoUrl]=useState('');
+  const [stkName,setStkName]=useState('');
+  const [stkFile,setStkFile]=useState(null);
+  const [stkUrl,setStkUrl]=useState('');
+
+  const adm=async(path,method='GET',body,keyOverride)=>{
+    const f=body instanceof FormData;
+    const r=await fetch(API_BASE+'/api'+path,{
+      method,
+      body:body&&(f?body:JSON.stringify(body)),
+      headers:{...(!f&&{'Content-Type':'application/json'}),'x-admin-key':keyOverride??adminKey}
+    });
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error||'Admin request failed');
+    return d;
+  };
+
+  const load=useCallback(async(keyOverride)=>{
+    try{
+      const d=await adm('/admin/overview','GET',null,keyOverride);
+      setData(d);setAuthed(true);
+      setPrice(d.config.proPrice??49);
+      setPayLink(d.config.paymentLink||'');
+    }catch(x){
+      setAuthed(false);
+      if(keyOverride)flash(x.message);
+    }
+  },[adminKey]);
+
+  useEffect(()=>{if(adminKey)load(adminKey);},[]);
+
+  const signIn=e=>{
+    e.preventDefault();
+    localStorage.setItem('cg_admin_key',adminKey);
+    load(adminKey);
+  };
+
+  const saveConfig=async e=>{
+    e.preventDefault();
+    try{await adm('/admin/config','PUT',{proPrice:Number(price),paymentLink:payLink});flash('Price & payment link updated');load();}
+    catch(x){flash(x.message);}
+  };
+
+  const addLogo=async e=>{
+    e.preventDefault();
+    const fd=new FormData();
+    fd.append('name',logoName);fd.append('free',String(logoFree));
+    if(logoFile)fd.append('media',logoFile);else fd.append('imageUrl',logoUrl);
+    try{await adm('/admin/logos','POST',fd);setLogoName('');setLogoFile(null);setLogoUrl('');flash('Logo added');load();}
+    catch(x){flash(x.message);}
+  };
+
+  const addSticker=async e=>{
+    e.preventDefault();
+    const fd=new FormData();
+    fd.append('name',stkName);
+    if(stkFile)fd.append('media',stkFile);else fd.append('imageUrl',stkUrl);
+    try{await adm('/admin/stickers','POST',fd);setStkName('');setStkFile(null);setStkUrl('');flash('Sticker added');load();}
+    catch(x){flash(x.message);}
+  };
+
+  if(!authed)return(
+    <main className="auth" style={{gridTemplateColumns:'1fr',maxWidth:440}}>
+      <form className="card auth-card" onSubmit={signIn}>
+        <Logo/>
+        <h2>Quadra Admin Portal</h2>
+        <label>Admin Key<input type="password" required value={adminKey} onChange={e=>setAdminKey(e.target.value)} placeholder="Enter admin key"/></label>
+        <button className="btn">Open Admin Panel</button>
+        <a className="link" href="/">Back to Quadra</a>
+      </form>
+    </main>
+  );
+
+  return(
+    <main className="main">
+      <section className="settings">
+        <div className="row-between">
+          <h2>Quadra Admin Control</h2>
+          <a className="btn small ghost" href="/">Open App</a>
+        </div>
+        {data?.stats&&(
+          <div className="admin-stats">
+            <div className="stat-box"><b>{data.stats.users}</b><span>Users</span></div>
+            <div className="stat-box"><b>{data.stats.proUsers}</b><span>Pro Users</span></div>
+            <div className="stat-box"><b>{data.stats.posts}</b><span>Posts</span></div>
+            <div className="stat-box"><b>{data.stats.storageMB} MB</b><span>Media</span></div>
+          </div>
+        )}
+
+        <form className="card set-card" onSubmit={saveConfig}>
+          <h3>Pricing &amp; Online Payment Link</h3>
+          <div className="row-2">
+            <label>Quadra Pro Price (₹ / month)<input type="number" min="0" max="99999" value={price} onChange={e=>setPrice(e.target.value)}/></label>
+            <label>Online Payment Link (Razorpay / Stripe / UPI URL)<input type="url" value={payLink} onChange={e=>setPayLink(e.target.value)} placeholder="https://rzp.io/l/..."/></label>
+          </div>
+          <div><button className="btn small">Save Price &amp; Payment Link</button></div>
+        </form>
+
+        <form className="card set-card" onSubmit={addLogo}>
+          <h3>Add Extra App Logo</h3>
+          <div className="row-2">
+            <label>Logo Name<input required value={logoName} onChange={e=>setLogoName(e.target.value)} placeholder="e.g. Pikachu"/></label>
+            <label>Image URL (or upload below)<input value={logoUrl} onChange={e=>setLogoUrl(e.target.value)} placeholder="https://..."/></label>
+          </div>
+          <label>Upload Logo Image<input type="file" accept="image/*" onChange={e=>setLogoFile(e.target.files[0])}/></label>
+          <div className="row-between">
+            <span>Free for all users? (off = Pro only)</span>
+            <Toggle checked={logoFree} label="Free logo" onChange={setLogoFree}/>
+          </div>
+          <div><button className="btn small">Add Logo</button></div>
+          {data?.config?.extraLogos?.length>0&&(
+            <div className="theme-grid">
+              {data.config.extraLogos.map(l=>(
+                <div key={l.id} className="theme-opt" style={{justifyContent:'space-between'}}>
+                  <div className="logo-opt"><img src={mediaUrl(l.image)} alt={l.name} width="28" height="28" style={{borderRadius:8,objectFit:'cover'}}/><span>{l.name}</span></div>
+                  <button type="button" className="ic" onClick={()=>adm(`/admin/logos/${l.id}`,'DELETE').then(()=>load())} aria-label="Remove logo"><Icon n="trash" s={16}/></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </form>
+
+        <form className="card set-card" onSubmit={addSticker}>
+          <h3>Add Stickers</h3>
+          <div className="row-2">
+            <label>Sticker Name<input required value={stkName} onChange={e=>setStkName(e.target.value)} placeholder="e.g. Cool Cat"/></label>
+            <label>Image URL (or upload below)<input value={stkUrl} onChange={e=>setStkUrl(e.target.value)} placeholder="https://..."/></label>
+          </div>
+          <label>Upload Sticker Image<input type="file" accept="image/*" onChange={e=>setStkFile(e.target.files[0])}/></label>
+          <div><button className="btn small">Add Sticker</button></div>
+          {data?.config?.stickers?.length>0&&(
+            <div className="theme-grid">
+              {data.config.stickers.map(s=>(
+                <div key={s.id} className="theme-opt" style={{justifyContent:'space-between'}}>
+                  <div className="logo-opt"><img src={mediaUrl(s.image)} alt={s.name} width="28" height="28" style={{borderRadius:8,objectFit:'cover'}}/><span>{s.name}</span></div>
+                  <button type="button" className="ic" onClick={()=>adm(`/admin/stickers/${s.id}`,'DELETE').then(()=>load())} aria-label="Remove sticker"><Icon n="trash" s={16}/></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </form>
+
+        <div className="card set-card">
+          <h3>Users ({data?.users?.length||0})</h3>
+          {data?.users?.map(u=>(
+            <div key={u.username} className="member-row">
+              <div className="who"><Avatar u={u} s={32}/><span><b>@{u.username}</b><span className="post-sub">{u.name} · {u.pro?'PRO':'Free'}</span></span></div>
+              <button type="button" className="btn small ghost" onClick={()=>adm(`/admin/users/${u.username}/pro`,'POST').then(()=>load())}>{u.pro?'Revoke Pro':'Grant Pro'}</button>
+            </div>
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
   const [prof,setProf]=useState({
     name:me?.name||'',username:me?.username||'',bio:me?.bio||'',
     department:me?.department||'',year:me?.year||'',interests:(me?.interests||[]).join(', ')
@@ -885,7 +1071,7 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
         </div>
         <div className="row-between">
           <div><b>Radium Glow Colours</b><small>{me?.pro?'Works in both Light & Dark mode (click active to reset)':'Paid add-on — works in both Light & Dark mode'}</small></div>
-          {!me?.pro&&<button type="button" className="btn small" onClick={()=>onUpgrade({glow:'radium'})}>Unlock ₹49/mo</button>}
+          {!me?.pro&&<button type="button" className="btn small" onClick={()=>onUpgrade({glow:'radium'})}>Unlock ₹{config?.proPrice??49}/mo</button>}
         </div>
         <div className="theme-grid">
           {GLOW_MODES.map(m=>(
@@ -901,12 +1087,12 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
           <div><b>App Logo (Cartoon Mascots &amp; Glow)</b><small>Classic &amp; 8 Cartoon Mascots are free for all students</small></div>
         </div>
         <div className="theme-grid">
-          {LOGO_MODES.map(l=>{
+          {[...LOGO_MODES,...(config?.extraLogos||[])].map(l=>{
             const locked=!l.free&&!me?.pro;
             return(
               <button key={l.id} type="button" className={'theme-opt'+((prefs.logo||'default')===l.id?' on':'')+(locked?' locked':'')}
                 onClick={()=>locked?onUpgrade({logo:l.id}):updatePref({...prefs,logo:l.id})}>
-                <LogoMark logoId={l.id} s={30}/>
+                <LogoMark logoId={l.id} s={30} extraLogos={config?.extraLogos||[]}/>
                 <span>{l.name}</span>
                 {locked&&<span className="pro-tag">PRO</span>}
               </button>
@@ -981,7 +1167,7 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
       </div>
 
       <div className="card set-card row-between">
-        <div><h3>Session</h3><small>Signed in to {me?.college}</small></div>
+        <div><h3>Session</h3><small>Signed in as @{me?.username}</small></div>
         <button type="button" className="btn small danger" onClick={logout}>Log out</button>
       </div>
     </section>
@@ -1000,6 +1186,14 @@ export default function App(){
   const [unread,setUnread]=useState(0);
   const [toast,setToast]=useState('');
   const [tick,setTick]=useState(0);
+  const [config,setConfig]=useState({proPrice:49,paymentLink:'',extraLogos:[],stickers:[]});
+  const isAdminRoute=window.location.pathname==='/admin';
+
+  useEffect(()=>{
+    api('/config').then(setConfig).catch(()=>{});
+  },[tick]);
+
+  if(isAdminRoute)return(<><AdminPortal flash={m=>{setToast(m);setTimeout(()=>setToast(''),2400);}}/>{toast&&<div className="toast" role="status">{toast}</div>}</>);
 
   const flash=m=>{setToast(m);setTimeout(()=>setToast(''),2400);};
   const logout=()=>{localStorage.removeItem('cg_token');setToken(null);setMe(null);document.documentElement.removeAttribute('data-theme');};
@@ -1060,7 +1254,7 @@ export default function App(){
   return(
     <div className="shell">
       <aside className="side">
-        <Logo logoId={me?.settings?.logo||'default'}/>
+        <Logo logoId={me?.settings?.logo||'default'} extraLogos={config.extraLogos}/>
         {nav.map(([k,i,l,badge])=>(
           <button key={k} className={'nav'+(view.v===k?' on':'')} onClick={()=>setView({v:k})}>
             <Icon n={i}/><span>{l}</span>
@@ -1076,7 +1270,6 @@ export default function App(){
         </button>
         <span className="grow"/>
         <div className="side-foot">
-          {me&&<span className="college">{me.college}</span>}
           <div className="side-actions">
             <button className="link" onClick={logout}>Log out</button>
             {me&&(
@@ -1102,12 +1295,12 @@ export default function App(){
         {view.v==='notifs'&&<Notifications token={token} openUser={openUser} openPost={openPost} onRead={()=>setUnread(0)}/>}
         {view.v==='admin'&&isStaff&&<CampusAdmin me={me} token={token} openUser={openUser} flash={flash}/>}
         {view.v==='profile'&&<Profile username={view.u} token={token} flash={flash} openPost={openPost} onOpenSettings={()=>setView({v:'settings'})}/>}
-        {view.v==='settings'&&me&&<Settings me={me} token={token} onMe={setMe} flash={flash} logout={logout} onUpgrade={req=>setUpgradeReq(req)}/>}
+        {view.v==='settings'&&me&&<Settings me={me} token={token} onMe={setMe} flash={flash} logout={logout} onUpgrade={req=>setUpgradeReq(req)} config={config}/>}
       </main>
 
-      <UpgradeModal open={!!upgradeReq} pendingUpgrade={upgradeReq} token={token} flash={flash} onClose={()=>setUpgradeReq(null)} onUpgraded={setMe}/>
+      <UpgradeModal open={!!upgradeReq} pendingUpgrade={upgradeReq} token={token} flash={flash} config={config} onClose={()=>setUpgradeReq(null)} onUpgraded={setMe}/>
 
-      <CreateModal open={creating} me={me} token={token} flash={flash} onClose={()=>setCreating(false)} onDone={()=>{setCreating(false);setTick(t=>t+1);}}/>
+      <CreateModal open={creating} me={me} token={token} flash={flash} stickers={config.stickers} onClose={()=>setCreating(false)} onDone={()=>{setCreating(false);setTick(t=>t+1);}}/>
       <CreateStoryModal open={creatingStory} token={token} flash={flash} onClose={()=>setCreatingStory(false)} onDone={()=>setTick(t=>t+1)}/>
       <StoryViewerModal story={storyModal?.s} token={token} flash={flash} onClose={()=>setStoryModal(null)} onDeleted={()=>storyModal?.after?.()}/>
 

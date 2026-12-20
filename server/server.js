@@ -70,8 +70,21 @@ const upload=multer({
   fileFilter:(r,f,cb)=>cb(null,/^(image|video)\//.test(f.mimetype)&&/\.(jpe?g|png|gif|webp|mp4|webm|mov)$/i.test(f.originalname))
 });
 const SECRET=process.env.JWT_SECRET||'dev-secret';
-const FREE=['gmail.com','yahoo.com','outlook.com','hotmail.com','icloud.com','proton.me'];
-const CATEGORIES=['General','Events & Fests','Clubs','Study & Notes','Lost & Found','Memes','Shoutouts'];
+const ADMIN_KEY=process.env.ADMIN_KEY||'quadra-admin-2026';
+const CATEGORIES=['General','Events','Clubs','Study & Notes','Art & Design','Memes','Shoutouts'];
+
+const SiteConfig=mongoose.model('SiteConfig',new mongoose.Schema({
+  key:{type:String,unique:true,default:'main'},
+  proPrice:{type:Number,default:49},
+  paymentLink:{type:String,default:''},
+  extraLogos:[{id:String,name:String,image:String,free:{type:Boolean,default:false}}],
+  stickers:[{id:String,name:String,image:String}]
+}));
+const getConfig=async()=>{
+  let cfg=await SiteConfig.findOne({key:'main'});
+  if(!cfg)cfg=await SiteConfig.create({key:'main'});
+  return cfg;
+};
 
 const User=mongoose.model('User',new mongoose.Schema({
   email:{type:String,unique:true},
@@ -145,6 +158,16 @@ const auth=async(req,res,next)=>{
   try{const {id}=jwt.verify((req.headers.authorization||'').split(' ')[1],SECRET);req.user=await User.findById(id);if(!req.user)throw 0;next();}
   catch{err(res,401,'Please log in again');}
 };
+const adminAuth=async(req,res,next)=>{
+  const key=req.headers['x-admin-key'];
+  if(key&&key===ADMIN_KEY)return next();
+  try{
+    const {id}=jwt.verify((req.headers.authorization||'').split(' ')[1],SECRET);
+    const u=await User.findById(id);
+    if(u&&u.role==='principal'){req.user=u;return next();}
+  }catch{}
+  err(res,403,'Invalid admin key');
+};
 const url=f=>f?'/uploads/'+f:null;
 const shape=(p,u)=>{
   const uid=String(u._id);
@@ -174,12 +197,12 @@ const sign=u=>jwt.sign({id:u._id},SECRET,{expiresIn:'30d'});
 const MASCOT_LOGOS=['tom','jerry','doraemon','nobita','shizuka','dekisugi','gian','suneo'];
 const ALL_LOGOS=['default',...MASCOT_LOGOS,'radium','cyan','violet','amber','rose'];
 const meView=u=>({
-  username:u.username,name:u.name,college:u.college,avatar:url(u.avatar),role:u.role||'student',pro:!!u.pro,
+  username:u.username,name:u.name,avatar:url(u.avatar),role:u.role||'student',pro:!!u.pro,
   bio:u.bio||'',department:u.department||'',year:u.year||'',interests:u.interests||[],
   settings:{
     theme:['light','dark'].includes(u.settings?.theme)?u.settings.theme:'dark',
     glow:['default','radium','cyan','violet','amber','rose'].includes(u.settings?.glow)?u.settings.glow:'default',
-    logo:ALL_LOGOS.includes(u.settings?.logo)?u.settings.logo:'default',
+    logo:u.settings?.logo||'default',
     defaultFeed:u.settings?.defaultFeed||'all',
     showAcademic:u.settings?.showAcademic!==false,
     mutedReels:u.settings?.mutedReels!==false
@@ -192,15 +215,19 @@ const notify=async(college,recipient,actor,type,post=null,text='')=>{
 
 const cleanupUploads=async()=>{
   try{
-    const [users,posts,stories]=await Promise.all([
+    const [users,posts,stories,cfg]=await Promise.all([
       User.find({avatar:{$ne:null}},'avatar'),
       Post.find({media:{$ne:null}},'media'),
-      Story.find({media:{$ne:null}},'media')
+      Story.find({media:{$ne:null}},'media'),
+      SiteConfig.findOne({key:'main'})
     ]);
+    const extraFiles=[...(cfg?.extraLogos||[]).map(l=>l.image),...(cfg?.stickers||[]).map(s=>s.image)]
+      .filter(x=>x&&x.startsWith('/uploads/')).map(x=>x.replace('/uploads/',''));
     const keep=new Set([
       ...users.map(u=>u.avatar),
       ...posts.map(p=>p.media),
-      ...stories.map(s=>s.media)
+      ...stories.map(s=>s.media),
+      ...extraFiles
     ].filter(Boolean));
     const files=fs.readdirSync(uploadsDir);
     const cutoff=Date.now()-5*60*1000;
@@ -227,16 +254,14 @@ const getStorageStats=()=>{
 app.post('/api/auth/register',authLimit,a(async(req,res)=>{
   const {password='',name='',department='',year='',role='student'}=req.body,email=(req.body.email||'').trim().toLowerCase(),username=(req.body.username||'').trim().toLowerCase();
   if(!/^\S+@\S+\.\S+$/.test(email))return err(res,400,'Enter a valid email');
-  const college=email.split('@')[1];
-  if(process.env.ALLOW_ANY_EMAIL!=='true'&&FREE.includes(college))return err(res,400,'Use your college email to join');
   if(!/^[a-z0-9_.]{3,20}$/.test(username))return err(res,400,'Username: 3 to 20 letters, numbers, dots or underscores');
   if(password.length<6||password.length>100)return err(res,400,'Password must be 6 to 100 characters');
   const safeRole=['student','teacher','principal'].includes(role)?role:'student';
-  if(safeRole==='principal'&&await User.exists({college,role:'principal'})){
-    return err(res,400,'This college already has a Principal. Ask your Principal to assign your role.');
+  if(safeRole==='principal'&&await User.exists({role:'principal'})){
+    return err(res,400,'A Principal account already exists.');
   }
   const u=await User.create({
-    email,username,college,name:name.trim()||username,role:safeRole,
+    email,username,college:'global',name:name.trim()||username,role:safeRole,
     department:String(department).trim().slice(0,50),
     year:String(year).trim().slice(0,20),
     hash:await bcrypt.hash(password,10)
@@ -250,9 +275,19 @@ app.post('/api/auth/login',authLimit,a(async(req,res)=>{
   res.json({token:sign(u),user:meView(u)});
 }));
 
+app.get('/api/config',a(async(req,res)=>{
+  const cfg=await getConfig();
+  res.json({
+    proPrice:cfg.proPrice??49,
+    paymentLink:cfg.paymentLink||'',
+    extraLogos:(cfg.extraLogos||[]).map(l=>({id:l.id,name:l.name,image:l.image,free:!!l.free})),
+    stickers:(cfg.stickers||[]).map(s=>({id:s.id,name:s.name,image:s.image}))
+  });
+}));
+
 app.get('/api/version',(req,res)=>res.json({
-  version:'1.3.0',
-  features:['8 Cartoon Mascot App Logos','5 Radium Glows (Light & Dark)','Principal & Faculty Dashboard','24h Stories, Polls & Bookmarks'],
+  version:'1.4.0',
+  features:['Open for Everyone','Admin Panel & Custom Payment Link','Extra Logos & Stickers','Story/Reel Views & Fav Tags'],
   apkUrl:'/Quadra.apk'
 }));
 
@@ -277,13 +312,17 @@ app.put('/api/me',auth,upload.single('avatar'),a(async(req,res)=>{
     let s=req.body.settings;
     if(typeof s==='string')try{s=JSON.parse(s);}catch{s={};}
     const RADIUM=['radium','cyan','violet','amber','rose'];
-    if((s.glow&&RADIUM.includes(s.glow)||s.logo&&RADIUM.includes(s.logo))&&!u.pro){
+    const cfg=await getConfig();
+    const extra=cfg.extraLogos.find(l=>l.id===s.logo);
+    const logoLocked=(s.logo&&RADIUM.includes(s.logo))||(extra&&!extra.free);
+    if((s.glow&&RADIUM.includes(s.glow)||logoLocked)&&!u.pro){
       return err(res,403,'Upgrade to Quadra Pro to unlock Radium Glow themes & logos');
     }
+    const validLogo=ALL_LOGOS.includes(s.logo)||!!extra?s.logo:(u.settings?.logo||'default');
     u.settings={
       theme:['light','dark'].includes(s.theme)?s.theme:(u.settings?.theme||'dark'),
       glow:['default',...RADIUM].includes(s.glow)?s.glow:(u.settings?.glow||'default'),
-      logo:ALL_LOGOS.includes(s.logo)?s.logo:(u.settings?.logo||'default'),
+      logo:validLogo,
       defaultFeed:['all','following'].includes(s.defaultFeed)?s.defaultFeed:(u.settings?.defaultFeed||'all'),
       showAcademic:typeof s.showAcademic==='boolean'?s.showAcademic:(u.settings?.showAcademic!==false),
       mutedReels:typeof s.mutedReels==='boolean'?s.mutedReels:(u.settings?.mutedReels!==false)
@@ -316,7 +355,7 @@ app.put('/api/me/password',auth,authLimit,a(async(req,res)=>{
 }));
 
 app.get('/api/posts',auth,a(async(req,res)=>{
-  const q={college:req.user.college};
+  const q={};
   if(['photo','reel','poll'].includes(req.query.type))q.type=req.query.type;
   if(req.query.category==='Announcements')q.isAnnouncement=true;
   else if(req.query.category&&req.query.category!=='All')q.category=req.query.category;
@@ -377,7 +416,7 @@ app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
 const own=async(req,res)=>{
   if(!mongoose.isValidObjectId(req.params.id)){err(res,400,'Invalid post ID');return null;}
   const p=await getPost(req.params.id);
-  if(!p||p.college!==req.user.college){err(res,404,'Post not found');return null;}
+  if(!p){err(res,404,'Post not found');return null;}
   return p;
 };
 
@@ -445,7 +484,7 @@ app.delete('/api/posts/:id',auth,a(async(req,res)=>{
 // Stories (24h)
 app.get('/api/stories',auth,a(async(req,res)=>{
   const since=new Date(Date.now()-86400*1000);
-  const stories=await Story.find({college:req.user.college,createdAt:{$gte:since}}).sort({createdAt:-1}).populate('author','username name avatar role');
+  const stories=await Story.find({createdAt:{$gte:since}}).sort({createdAt:-1}).populate('author','username name avatar role');
   const uid=String(req.user._id);
   res.json(stories.map(s=>({
     id:s._id,media:url(s.media),caption:s.caption,createdAt:s.createdAt,
@@ -463,7 +502,7 @@ app.post('/api/stories',auth,upload.single('media'),a(async(req,res)=>{
 
 app.post('/api/stories/:id/view',auth,a(async(req,res)=>{
   const s=await Story.findById(req.params.id);
-  if(!s||s.college!==req.user.college)return err(res,404,'Story not found');
+  if(!s)return err(res,404,'Story not found');
   const uid=String(req.user._id);
   if(!s.views.includes(uid)){s.views.push(uid);await s.save();}
   res.json({ok:true});
@@ -471,7 +510,7 @@ app.post('/api/stories/:id/view',auth,a(async(req,res)=>{
 
 app.delete('/api/stories/:id',auth,a(async(req,res)=>{
   const s=await Story.findById(req.params.id);
-  if(!s||s.college!==req.user.college)return err(res,404,'Story not found');
+  if(!s)return err(res,404,'Story not found');
   const isStaff=['teacher','principal'].includes(req.user.role);
   if(String(s.author)!==String(req.user._id)&&!isStaff)return err(res,403,'Cannot delete this story');
   if(s.media)fs.unlink(path.join(uploadsDir,s.media),()=>{});
@@ -539,10 +578,10 @@ app.post('/api/notifications/read',auth,a(async(req,res)=>{
   res.json({ok:true});
 }));
 
-// Users & Search
+// Users & Search (Global)
 app.get('/api/users/:username',auth,a(async(req,res)=>{
-  const u=await User.findOne({username:req.params.username.toLowerCase(),college:req.user.college});
-  if(!u)return err(res,404,'Nobody from your college has this username');
+  const u=await User.findOne({username:req.params.username.toLowerCase()});
+  if(!u)return err(res,404,'User not found');
   const posts=await Post.find({author:u._id}).sort({pinned:-1,createdAt:-1}).populate('author','username name avatar department year role');
   const showAcad=u.settings?.showAcademic!==false||String(u._id)===String(req.user._id);
   res.json({
@@ -559,7 +598,7 @@ app.get('/api/users/:username',auth,a(async(req,res)=>{
 }));
 
 app.post('/api/users/:username/follow',auth,a(async(req,res)=>{
-  const t=await User.findOne({username:req.params.username.toLowerCase(),college:req.user.college});
+  const t=await User.findOne({username:req.params.username.toLowerCase()});
   if(!t||String(t._id)===String(req.user._id))return err(res,400,'Cannot follow this account');
   const me=String(req.user._id),on=t.followers.includes(me);
   t.followers=on?t.followers.filter(x=>x!==me):[...t.followers,me];
@@ -570,7 +609,7 @@ app.post('/api/users/:username/follow',auth,a(async(req,res)=>{
 }));
 
 app.post('/api/users/:username/favorite',auth,a(async(req,res)=>{
-  const t=await User.findOne({username:req.params.username.toLowerCase(),college:req.user.college});
+  const t=await User.findOne({username:req.params.username.toLowerCase()});
   if(!t||String(t._id)===String(req.user._id))return err(res,400,'Cannot favorite this account');
   const tid=String(t._id),favs=req.user.favorites||[],on=favs.includes(tid);
   req.user.favorites=on?favs.filter(x=>x!==tid):[...favs,tid];
@@ -581,12 +620,94 @@ app.post('/api/users/:username/favorite',auth,a(async(req,res)=>{
 app.get('/api/search',auth,a(async(req,res)=>{
   const raw=(req.query.q||'').trim();
   if(!raw){
-    const users=await User.find({college:req.user.college,_id:{$ne:req.user._id}}).sort({_id:-1}).limit(12);
+    const users=await User.find({_id:{$ne:req.user._id}}).sort({_id:-1}).limit(15);
     return res.json(users.map(meView));
   }
   const q=raw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  const users=await User.find({college:req.user.college,$or:[{username:new RegExp(q,'i')},{name:new RegExp(q,'i')},{department:new RegExp(q,'i')}]}).limit(15);
+  const users=await User.find({$or:[{username:new RegExp(q,'i')},{name:new RegExp(q,'i')},{department:new RegExp(q,'i')}]}).limit(20);
   res.json(users.map(meView));
+}));
+
+// Admin Panel API (accessible via /admin link)
+app.get('/api/admin/overview',adminAuth,a(async(req,res)=>{
+  const [cfg,users,posts]=await Promise.all([
+    getConfig(),
+    User.find().sort({_id:-1}).limit(100),
+    Post.find().sort({createdAt:-1}).limit(30).populate('author','username name')
+  ]);
+  res.json({
+    config:{proPrice:cfg.proPrice??49,paymentLink:cfg.paymentLink||'',extraLogos:cfg.extraLogos||[],stickers:cfg.stickers||[]},
+    stats:{users:await User.countDocuments(),posts:await Post.countDocuments(),proUsers:await User.countDocuments({pro:true}),...getStorageStats()},
+    users:users.map(meView),
+    posts:posts.map(p=>({id:p._id,author:p.author?.username||'user',caption:p.caption,type:p.type,createdAt:p.createdAt}))
+  });
+}));
+
+app.put('/api/admin/config',adminAuth,a(async(req,res)=>{
+  const cfg=await getConfig();
+  if(req.body.proPrice!==undefined){
+    const price=Number(req.body.proPrice);
+    if(Number.isFinite(price)&&price>=0&&price<=99999)cfg.proPrice=price;
+  }
+  if(req.body.paymentLink!==undefined){
+    const link=String(req.body.paymentLink||'').trim().slice(0,400);
+    if(!link||/^https?:\/\//i.test(link))cfg.paymentLink=link;
+    else return err(res,400,'Payment link must start with http:// or https://');
+  }
+  await cfg.save();
+  res.json({proPrice:cfg.proPrice,paymentLink:cfg.paymentLink});
+}));
+
+app.post('/api/admin/logos',adminAuth,upload.single('media'),a(async(req,res)=>{
+  const name=String(req.body.name||'').trim().slice(0,30);
+  const image=req.file?url(req.file.filename):String(req.body.imageUrl||'').trim();
+  if(!name||!image)return err(res,400,'Provide a logo name and image');
+  const cfg=await getConfig();
+  const id='custom_'+Date.now();
+  cfg.extraLogos.push({id,name,image,free:req.body.free==='true'||req.body.free===true});
+  await cfg.save();
+  res.json(cfg.extraLogos);
+}));
+
+app.delete('/api/admin/logos/:id',adminAuth,a(async(req,res)=>{
+  const cfg=await getConfig();
+  cfg.extraLogos=cfg.extraLogos.filter(l=>l.id!==req.params.id);
+  await cfg.save();
+  res.json(cfg.extraLogos);
+}));
+
+app.post('/api/admin/stickers',adminAuth,upload.single('media'),a(async(req,res)=>{
+  const name=String(req.body.name||'').trim().slice(0,30)||'Sticker';
+  const image=req.file?url(req.file.filename):String(req.body.imageUrl||'').trim();
+  if(!image)return err(res,400,'Provide a sticker image');
+  const cfg=await getConfig();
+  cfg.stickers.push({id:'stk_'+Date.now(),name,image});
+  await cfg.save();
+  res.json(cfg.stickers);
+}));
+
+app.delete('/api/admin/stickers/:id',adminAuth,a(async(req,res)=>{
+  const cfg=await getConfig();
+  cfg.stickers=cfg.stickers.filter(s=>s.id!==req.params.id);
+  await cfg.save();
+  res.json(cfg.stickers);
+}));
+
+app.post('/api/admin/users/:username/pro',adminAuth,a(async(req,res)=>{
+  const u=await User.findOne({username:req.params.username.toLowerCase()});
+  if(!u)return err(res,404,'User not found');
+  u.pro=!u.pro;
+  await u.save();
+  res.json(meView(u));
+}));
+
+app.delete('/api/admin/posts/:id',adminAuth,a(async(req,res)=>{
+  if(!mongoose.isValidObjectId(req.params.id))return err(res,400,'Invalid ID');
+  const p=await Post.findById(req.params.id);
+  if(!p)return err(res,404,'Post not found');
+  if(p.media)fs.unlink(path.join(uploadsDir,p.media),()=>{});
+  await p.deleteOne();
+  res.json({ok:true});
 }));
 
 const distDir=path.join(__dirname,'../client/dist');
