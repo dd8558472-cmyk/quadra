@@ -61,6 +61,19 @@ const Icon=({n,fill,s=22})=>(
 const API_BASE=import.meta.env.VITE_API_URL||'';
 const mediaUrl=u=>u?(u.startsWith('http')?u:API_BASE+u):null;
 const setNativeAppIcon=id=>{try{window.Capacitor?.Plugins?.AppIcon?.setIcon?.({icon:id||'default'});}catch{}};
+const detectLocation=()=>new Promise((resolve,reject)=>{
+  if(!navigator.geolocation)return reject(new Error('Location is not supported on this device'));
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    const {latitude:lat,longitude:lon}=pos.coords;
+    try{
+      const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`);
+      const d=await r.json();
+      const a=d.address||{};
+      const label=[a.suburb||a.city||a.town||a.village,a.state].filter(Boolean).join(', ');
+      resolve(label||`${lat.toFixed(2)}, ${lon.toFixed(2)}`);
+    }catch{resolve(`${lat.toFixed(2)}, ${lon.toFixed(2)}`);}
+  },err=>reject(new Error(err.code===1?'Location permission denied':'Could not get location')),{enableHighAccuracy:false,timeout:10000});
+});
 
 const api=async(path,method='GET',body,token)=>{
   const f=body instanceof FormData;
@@ -133,11 +146,12 @@ function Modal({open,onClose,labelledBy,children}){
   return <dialog ref={ref} closedby="any" aria-labelledby={labelledBy}>{children}</dialog>;
 }
 
-function Auth({onAuth}){
+function Auth({onAuth,googleClientId}){
   const [mode,setMode]=useState('register');
   const [f,setF]=useState({email:'',password:'',username:'',name:''});
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const gBtn=useRef();
   const set=k=>e=>setF({...f,[k]:e.target.value});
   const submit=async e=>{
     e.preventDefault();setBusy(true);setError('');
@@ -145,6 +159,22 @@ function Auth({onAuth}){
     catch(x){setError(x.message);}
     setBusy(false);
   };
+
+  useEffect(()=>{
+    if(!googleClientId||!window.google?.accounts?.id||!gBtn.current)return;
+    window.google.accounts.id.initialize({
+      client_id:googleClientId,
+      callback:async resp=>{
+        setBusy(true);setError('');
+        try{onAuth(await api('/auth/google','POST',{credential:resp.credential}));}
+        catch(x){setError(x.message);}
+        setBusy(false);
+      }
+    });
+    gBtn.current.innerHTML='';
+    window.google.accounts.id.renderButton(gBtn.current,{theme:'outline',size:'large',width:'100%',text:'continue_with'});
+  },[googleClientId]);
+
   return(
     <main className="auth">
       <section>
@@ -160,6 +190,7 @@ function Auth({onAuth}){
       </section>
       <form className="card auth-card" onSubmit={submit}>
         <h2>{mode==='register'?'Join Quadra':'Welcome back'}</h2>
+        {googleClientId&&<div ref={gBtn} style={{display:'grid',justifyItems:'center'}}/>}
         <label>Email<input type="email" required value={f.email} onChange={set('email')} placeholder="you@email.com"/></label>
         {mode==='register'&&<>
           <div className="row-2">
@@ -219,6 +250,7 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
           <span>
             <b>{p.author.username}</b>
             {p.isFavAuthor&&<span className="fav-badge">★ Fav</span>}
+            {p.location&&<span className="post-sub">📍 {p.location}</span>}
           </span>
         </button>
         <div className="post-meta">
@@ -379,11 +411,20 @@ function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
   const [question,setQuestion]=useState('');
   const [opts,setOpts]=useState(['','']);
   const [taggedUser,setTaggedUser]=useState('');
+  const [location,setLocation]=useState(me?.location||'');
+  const [locBusy,setLocBusy]=useState(false);
   const [busy,setBusy]=useState(false);
   const prev=file?URL.createObjectURL(file):null;
 
-  const reset=()=>{setFile(null);setCaption('');setCategory('General');setHasPoll(false);setQuestion('');setOpts(['','']);setTaggedUser('');};
+  const reset=()=>{setFile(null);setCaption('');setCategory('General');setHasPoll(false);setQuestion('');setOpts(['','']);setTaggedUser('');setLocation(me?.location||'');};
   const close=()=>{reset();onClose();};
+
+  const grabLoc=async()=>{
+    setLocBusy(true);
+    try{const l=await detectLocation();setLocation(l);flash('Location added');}
+    catch(x){flash(x.message);}
+    setLocBusy(false);
+  };
 
   const share=async e=>{
     e.preventDefault();
@@ -392,6 +433,7 @@ function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
     if(file)fd.append('media',file);
     fd.append('caption',caption);
     fd.append('category',category);
+    if(location.trim())fd.append('location',location.trim());
     if(taggedUser.trim())fd.append('taggedUser',taggedUser.trim());
     if(hasPoll){
       const cleanOpts=opts.map(o=>o.trim()).filter(Boolean);
@@ -451,7 +493,15 @@ function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
             </div>
           </div>
         )}
-        <label>Tag Favorite Person (optional)<input value={taggedUser} maxLength={25} onChange={e=>setTaggedUser(e.target.value)} placeholder="@username"/></label>
+        <div className="row-2">
+          <label>Tag Favorite Person (optional)<input value={taggedUser} maxLength={25} onChange={e=>setTaggedUser(e.target.value)} placeholder="@username"/></label>
+          <label>Location (optional)
+            <div style={{display:'flex',gap:6}}>
+              <input value={location} maxLength={60} onChange={e=>setLocation(e.target.value)} placeholder="City or place"/>
+              <button type="button" className="btn small ghost" disabled={locBusy} onClick={grabLoc}>{locBusy?'...':'📍'}</button>
+            </div>
+          </label>
+        </div>
         <textarea value={caption} maxLength={300} onChange={e=>setCaption(e.target.value)} placeholder="Write a caption..." aria-label="Caption"/>
         <button className="btn" disabled={busy}>{busy?'Sharing...':'Share'}</button>
       </form>
@@ -554,6 +604,7 @@ function Profile({username,token,flash,openPost,onOpenSettings}){
         <div>
           <h2>{u.username}{u.isFavorite&&<span className="fav-badge">★ Fav</span>}</h2>
           <p className="p-name">{u.name}</p>
+          {u.location&&<p className="hint">📍 {u.location}</p>}
           {u.bio&&<p>{u.bio}</p>}
           {u.interests?.length>0&&(
             <div className="tags">{u.interests.map((t,i)=><span key={i} className="tag">{t}</span>)}</div>
@@ -720,6 +771,7 @@ function AdminPortal({flash}){
   const [data,setData]=useState(null);
   const [price,setPrice]=useState(49);
   const [payLink,setPayLink]=useState('');
+  const [googleId,setGoogleId]=useState('');
   const [logoName,setLogoName]=useState('');
   const [logoFree,setLogoFree]=useState(false);
   const [logoFile,setLogoFile]=useState(null);
@@ -746,6 +798,7 @@ function AdminPortal({flash}){
       setData(d);setAuthed(true);
       setPrice(d.config.proPrice??49);
       setPayLink(d.config.paymentLink||'');
+      setGoogleId(d.config.googleClientId||'');
     }catch(x){
       setAuthed(false);
       if(keyOverride)flash(x.message);
@@ -762,7 +815,7 @@ function AdminPortal({flash}){
 
   const saveConfig=async e=>{
     e.preventDefault();
-    try{await adm('/admin/config','PUT',{proPrice:Number(price),paymentLink:payLink});flash('Price & payment link updated');load();}
+    try{await adm('/admin/config','PUT',{proPrice:Number(price),paymentLink:payLink,googleClientId:googleId});flash('Settings saved');load();}
     catch(x){flash(x.message);}
   };
 
@@ -813,12 +866,13 @@ function AdminPortal({flash}){
         )}
 
         <form className="card set-card" onSubmit={saveConfig}>
-          <h3>Pricing &amp; Online Payment Link</h3>
+          <h3>Pricing, Payment Link &amp; Google Login</h3>
           <div className="row-2">
             <label>Quadra Pro Price (₹ / month)<input type="number" min="0" max="99999" value={price} onChange={e=>setPrice(e.target.value)}/></label>
             <label>Online Payment Link (Razorpay / Stripe / UPI URL)<input type="url" value={payLink} onChange={e=>setPayLink(e.target.value)} placeholder="https://rzp.io/l/..."/></label>
           </div>
-          <div><button className="btn small">Save Price &amp; Payment Link</button></div>
+          <label>Google OAuth Client ID (for Google Login)<input value={googleId} onChange={e=>setGoogleId(e.target.value)} placeholder="123456-abc.apps.googleusercontent.com"/></label>
+          <div><button className="btn small">Save Config</button></div>
         </form>
 
         <form className="card set-card" onSubmit={addLogo}>
@@ -889,6 +943,17 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
   const [busy,setBusy]=useState(false);
   const [updateInfo,setUpdateInfo]=useState(null);
   const [checking,setChecking]=useState(false);
+  const [locBusy,setLocBusy]=useState(false);
+
+  const allowLocation=async()=>{
+    setLocBusy(true);
+    try{
+      const loc=await detectLocation();
+      onMe(await api('/me','PUT',{location:loc},token));
+      flash(`Location set to ${loc}`);
+    }catch(x){flash(x.message);}
+    setLocBusy(false);
+  };
 
   const checkUpdates=async()=>{
     setChecking(true);
@@ -1012,6 +1077,16 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
         <div><button className="btn small">Update password</button></div>
       </form>
 
+      <div className="card set-card row-between">
+        <div>
+          <h3>Location Access</h3>
+          <small>{me?.location?`Current: 📍 ${me.location}`:'Allow location to tag places on your posts & profile'}</small>
+        </div>
+        <button type="button" className="btn small ghost" disabled={locBusy} onClick={allowLocation}>
+          {locBusy?'Detecting...':me?.location?'Update Location':'Allow Location'}
+        </button>
+      </div>
+
       <div className="card set-card">
         <div className="row-between">
           <div>
@@ -1108,7 +1183,7 @@ export default function App(){
     }catch(x){flash(x.message);}
   };
 
-  if(!token)return <Auth onAuth={onAuth}/>;
+  if(!token)return <Auth onAuth={onAuth} googleClientId={config.googleClientId}/>;
   const nav=[
     ['home','home','Home'],
     ['reels','reels','Reels'],

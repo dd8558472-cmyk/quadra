@@ -77,6 +77,7 @@ const SiteConfig=mongoose.model('SiteConfig',new mongoose.Schema({
   key:{type:String,unique:true,default:'main'},
   proPrice:{type:Number,default:49},
   paymentLink:{type:String,default:''},
+  googleClientId:{type:String,default:''},
   extraLogos:[{id:String,name:String,image:String,free:{type:Boolean,default:false}}],
   stickers:[{id:String,name:String,image:String}]
 }));
@@ -93,6 +94,7 @@ const User=mongoose.model('User',new mongoose.Schema({
   hash:String,
   college:String,
   bio:{type:String,default:''},
+  location:{type:String,default:''},
   avatar:String,
   department:{type:String,default:''},
   year:{type:String,default:''},
@@ -122,6 +124,7 @@ const Post=mongoose.model('Post',new mongoose.Schema({
   pinned:{type:Boolean,default:false},
   media:String,
   caption:{type:String,default:''},
+  location:{type:String,default:''},
   taggedUser:{type:String,default:''},
   views:[String],
   poll:{
@@ -180,7 +183,7 @@ const shape=(p,u)=>{
   }:null;
   return{
     id:p._id,type:p.type,category:p.category||'General',isAnnouncement:!!p.isAnnouncement,pinned:!!p.pinned,
-    media:url(p.media),caption:p.caption,taggedUser:p.taggedUser||'',poll,
+    media:url(p.media),caption:p.caption,location:p.location||'',taggedUser:p.taggedUser||'',poll,
     views:(p.views||[]).length,
     likes:p.likes.length,liked:p.likes.includes(uid),saved,
     isFavAuthor:(u.favorites||[]).includes(String(p.author._id)),
@@ -198,7 +201,7 @@ const MASCOT_LOGOS=['tom','jerry','doraemon','nobita','shizuka','dekisugi','gian
 const ALL_LOGOS=['default',...MASCOT_LOGOS,'radium','cyan','violet','amber','rose'];
 const meView=u=>({
   username:u.username,name:u.name,avatar:url(u.avatar),role:u.role||'student',pro:!!u.pro,
-  bio:u.bio||'',department:u.department||'',year:u.year||'',interests:u.interests||[],
+  bio:u.bio||'',location:u.location||'',department:u.department||'',year:u.year||'',interests:u.interests||[],
   settings:{
     theme:['light','dark'].includes(u.settings?.theme)?u.settings.theme:'dark',
     glow:['default','radium','cyan','violet','amber','rose'].includes(u.settings?.glow)?u.settings.glow:'default',
@@ -269,11 +272,36 @@ app.post('/api/auth/login',authLimit,a(async(req,res)=>{
   res.json({token:sign(u),user:meView(u)});
 }));
 
+app.post('/api/auth/google',authLimit,a(async(req,res)=>{
+  const credential=String(req.body.credential||'').trim();
+  if(!credential)return err(res,400,'Missing Google credential');
+  const cfg=await getConfig();
+  const clientId=cfg.googleClientId||process.env.GOOGLE_CLIENT_ID||'';
+  const r=await fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(credential));
+  if(!r.ok)return err(res,401,'Invalid Google token');
+  const info=await r.json();
+  if(info.email_verified!=='true'||!info.email)return err(res,401,'Google email not verified');
+  if(clientId&&info.aud!==clientId)return err(res,401,'Google token audience mismatch');
+  const email=info.email.trim().toLowerCase();
+  let u=await User.findOne({email});
+  if(!u){
+    const base=(email.split('@')[0]||'user').replace(/[^a-z0-9_.]/g,'').slice(0,15)||'user';
+    let username=base;
+    if(await User.exists({username}))username=base+Math.floor(100+Math.random()*900);
+    u=await User.create({
+      email,username,college:'global',name:(info.name||username).slice(0,40),
+      role:'student',hash:await bcrypt.hash(Math.random().toString(36)+Date.now(),10)
+    });
+  }
+  res.json({token:sign(u),user:meView(u)});
+}));
+
 app.get('/api/config',a(async(req,res)=>{
   const cfg=await getConfig();
   res.json({
     proPrice:cfg.proPrice??49,
     paymentLink:cfg.paymentLink||'',
+    googleClientId:cfg.googleClientId||process.env.GOOGLE_CLIENT_ID||'',
     extraLogos:(cfg.extraLogos||[]).map(l=>({id:l.id,name:l.name,image:l.image,free:!!l.free})),
     stickers:(cfg.stickers||[]).map(s=>({id:s.id,name:s.name,image:s.image}))
   });
@@ -296,6 +324,7 @@ app.put('/api/me',auth,upload.single('avatar'),a(async(req,res)=>{
     u.username=un;
   }
   if(req.body.bio!==undefined)u.bio=req.body.bio.slice(0,150);
+  if(req.body.location!==undefined)u.location=String(req.body.location||'').trim().slice(0,60);
   if(req.body.department!==undefined)u.department=req.body.department.trim().slice(0,50);
   if(req.body.year!==undefined)u.year=req.body.year.trim().slice(0,20);
   if(req.body.interests!==undefined){
@@ -397,10 +426,12 @@ app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
   const category=CATEGORIES.includes(req.body.category)?req.body.category:'General';
   const type=req.file?(req.file.mimetype.startsWith('video')?'reel':'photo'):(poll?'poll':'notice');
   const taggedUser=(req.body.taggedUser||'').trim().replace(/^@/,'').toLowerCase().slice(0,20);
+  const location=String(req.body.location||'').trim().slice(0,60);
   const p=await Post.create({
     college:req.user.college,author:req.user._id,type,category,isAnnouncement,pinned,
     media:req.file?req.file.filename:null,
     caption:(req.body.caption||'').slice(0,300),
+    location,
     taggedUser,
     poll
   });
@@ -580,7 +611,7 @@ app.get('/api/users/:username',auth,a(async(req,res)=>{
   const showAcad=u.settings?.showAcademic!==false||String(u._id)===String(req.user._id);
   res.json({
     user:{
-      username:u.username,name:u.name,bio:u.bio,avatar:url(u.avatar),role:u.role||'student',
+      username:u.username,name:u.name,bio:u.bio,location:u.location||'',avatar:url(u.avatar),role:u.role||'student',
       department:showAcad?u.department:'',year:showAcad?u.year:'',interests:showAcad?(u.interests||[]):[],
       followers:u.followers.length,following:u.following.length,
       isMe:String(u._id)===String(req.user._id),
@@ -630,7 +661,7 @@ app.get('/api/admin/overview',adminAuth,a(async(req,res)=>{
     Post.find().sort({createdAt:-1}).limit(30).populate('author','username name')
   ]);
   res.json({
-    config:{proPrice:cfg.proPrice??49,paymentLink:cfg.paymentLink||'',extraLogos:cfg.extraLogos||[],stickers:cfg.stickers||[]},
+    config:{proPrice:cfg.proPrice??49,paymentLink:cfg.paymentLink||'',googleClientId:cfg.googleClientId||process.env.GOOGLE_CLIENT_ID||'',extraLogos:cfg.extraLogos||[],stickers:cfg.stickers||[]},
     stats:{users:await User.countDocuments(),posts:await Post.countDocuments(),proUsers:await User.countDocuments({pro:true}),...getStorageStats()},
     users:users.map(meView),
     posts:posts.map(p=>({id:p._id,author:p.author?.username||'user',caption:p.caption,type:p.type,createdAt:p.createdAt}))
@@ -648,8 +679,11 @@ app.put('/api/admin/config',adminAuth,a(async(req,res)=>{
     if(!link||/^https?:\/\//i.test(link))cfg.paymentLink=link;
     else return err(res,400,'Payment link must start with http:// or https://');
   }
+  if(req.body.googleClientId!==undefined){
+    cfg.googleClientId=String(req.body.googleClientId||'').trim().slice(0,160);
+  }
   await cfg.save();
-  res.json({proPrice:cfg.proPrice,paymentLink:cfg.paymentLink});
+  res.json({proPrice:cfg.proPrice,paymentLink:cfg.paymentLink,googleClientId:cfg.googleClientId});
 }));
 
 app.post('/api/admin/logos',adminAuth,upload.single('media'),a(async(req,res)=>{
