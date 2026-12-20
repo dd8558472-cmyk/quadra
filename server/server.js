@@ -1,0 +1,483 @@
+require('dotenv').config();
+const express=require('express'),mongoose=require('mongoose'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),cors=require('cors'),multer=require('multer'),path=require('path'),fs=require('fs');
+const app=express();app.use(cors(),express.json());
+fs.mkdirSync('uploads',{recursive:true});app.use('/uploads',express.static('uploads'));
+const upload=multer({
+  storage:multer.diskStorage({destination:'uploads',filename:(r,f,cb)=>cb(null,Date.now()+'-'+Math.round(Math.random()*1e6)+path.extname(f.originalname))}),
+  limits:{fileSize:25*1024*1024},fileFilter:(r,f,cb)=>cb(null,/^(image|video)\//.test(f.mimetype))});
+const SECRET=process.env.JWT_SECRET||'dev-secret';
+const FREE=['gmail.com','yahoo.com','outlook.com','hotmail.com','icloud.com','proton.me'];
+const CATEGORIES=['General','Events & Fests','Clubs','Study & Notes','Lost & Found','Memes','Shoutouts'];
+
+const User=mongoose.model('User',new mongoose.Schema({
+  email:{type:String,unique:true},
+  username:{type:String,unique:true},
+  name:String,
+  hash:String,
+  college:String,
+  bio:{type:String,default:''},
+  avatar:String,
+  department:{type:String,default:''},
+  year:{type:String,default:''},
+  role:{type:String,enum:['student','teacher','principal'],default:'student'},
+  pro:{type:Boolean,default:false},
+  interests:{type:[String],default:[]},
+  followers:[String],
+  following:[String],
+  savedPosts:[{type:mongoose.Schema.Types.ObjectId,ref:'Post'}],
+  settings:{
+    theme:{type:String,default:'dark'},
+    glow:{type:String,default:'default'},
+    defaultFeed:{type:String,default:'all'},
+    showAcademic:{type:Boolean,default:true},
+    mutedReels:{type:Boolean,default:true}
+  }
+}));
+
+const Post=mongoose.model('Post',new mongoose.Schema({
+  college:String,
+  author:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
+  type:String,
+  category:{type:String,default:'General'},
+  isAnnouncement:{type:Boolean,default:false},
+  pinned:{type:Boolean,default:false},
+  media:String,
+  caption:{type:String,default:''},
+  poll:{
+    question:String,
+    options:[{text:String,votes:[String]}]
+  },
+  likes:[String],
+  comments:[{username:String,text:String,at:{type:Date,default:Date.now}}]
+},{timestamps:true}));
+
+const Story=mongoose.model('Story',new mongoose.Schema({
+  college:String,
+  author:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
+  media:String,
+  caption:{type:String,default:''},
+  views:[String],
+  createdAt:{type:Date,default:Date.now,expires:86400}
+}));
+
+const Notification=mongoose.model('Notification',new mongoose.Schema({
+  college:String,
+  recipient:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
+  actor:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
+  type:String,
+  post:{type:mongoose.Schema.Types.ObjectId,ref:'Post'},
+  text:{type:String,default:''},
+  read:{type:Boolean,default:false},
+  createdAt:{type:Date,default:Date.now,expires:2592000}
+}));
+
+const err=(res,c,m)=>res.status(c).json({error:m});
+const a=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(e=>err(res,e.code===11000?400:500,e.code===11000?'That username or email is already taken':e.message));
+const auth=async(req,res,next)=>{
+  try{const {id}=jwt.verify((req.headers.authorization||'').split(' ')[1],SECRET);req.user=await User.findById(id);if(!req.user)throw 0;next();}
+  catch{err(res,401,'Please log in again');}
+};
+const url=f=>f?'/uploads/'+f:null;
+const shape=(p,u)=>{
+  const uid=String(u._id);
+  const saved=(u.savedPosts||[]).some(id=>String(id)===String(p._id));
+  const poll=p.poll&&p.poll.question?{
+    question:p.poll.question,
+    totalVotes:p.poll.options.reduce((s,o)=>s+o.votes.length,0),
+    votedIndex:p.poll.options.findIndex(o=>o.votes.includes(uid)),
+    options:p.poll.options.map(o=>({text:o.text,votes:o.votes.length}))
+  }:null;
+  return{
+    id:p._id,type:p.type,category:p.category||'General',isAnnouncement:!!p.isAnnouncement,pinned:!!p.pinned,
+    media:url(p.media),caption:p.caption,poll,
+    likes:p.likes.length,liked:p.likes.includes(uid),saved,
+    mine:String(p.author._id)===uid,
+    canModerate:String(p.author._id)===uid||u.role==='principal'||(u.role==='teacher'&&p.author.role==='student'),
+    canPin:u.role==='principal'||u.role==='teacher',
+    createdAt:p.createdAt,
+    author:{username:p.author.username,name:p.author.name,avatar:url(p.author.avatar),department:p.author.department,year:p.author.year,role:p.author.role||'student'},
+    comments:p.comments.map(c=>({username:c.username,text:c.text,at:c.at}))
+  };
+};
+const getPost=id=>Post.findById(id).populate('author','username name avatar department year role');
+const sign=u=>jwt.sign({id:u._id},SECRET,{expiresIn:'30d'});
+const meView=u=>({
+  username:u.username,name:u.name,college:u.college,avatar:url(u.avatar),role:u.role||'student',pro:!!u.pro,
+  bio:u.bio||'',department:u.department||'',year:u.year||'',interests:u.interests||[],
+  settings:{
+    theme:['light','dark'].includes(u.settings?.theme)?u.settings.theme:'dark',
+    glow:['default','radium','cyan','violet','amber','rose'].includes(u.settings?.glow)?u.settings.glow:'default',
+    defaultFeed:u.settings?.defaultFeed||'all',
+    showAcademic:u.settings?.showAcademic!==false,
+    mutedReels:u.settings?.mutedReels!==false
+  }
+});
+const notify=async(college,recipient,actor,type,post=null,text='')=>{
+  if(String(recipient)===String(actor))return;
+  await Notification.create({college,recipient,actor,type,post,text:text.slice(0,80)});
+};
+
+const cleanupUploads=async()=>{
+  try{
+    const [users,posts,stories]=await Promise.all([
+      User.find({avatar:{$ne:null}},'avatar'),
+      Post.find({media:{$ne:null}},'media'),
+      Story.find({media:{$ne:null}},'media')
+    ]);
+    const keep=new Set([
+      ...users.map(u=>u.avatar),
+      ...posts.map(p=>p.media),
+      ...stories.map(s=>s.media)
+    ].filter(Boolean));
+    const files=fs.readdirSync('uploads');
+    const cutoff=Date.now()-5*60*1000;
+    let removed=0;
+    for(const f of files){
+      if(!keep.has(f)){
+        const full=path.join('uploads',f);
+        const st=fs.statSync(full);
+        if(st.mtimeMs<cutoff){fs.unlinkSync(full);removed++;}
+      }
+    }
+    return removed;
+  }catch{return 0;}
+};
+
+const getStorageStats=()=>{
+  try{
+    const files=fs.readdirSync('uploads');
+    const bytes=files.reduce((s,f)=>s+fs.statSync(path.join('uploads',f)).size,0);
+    return{fileCount:files.length,storageMB:Number((bytes/(1024*1024)).toFixed(2))};
+  }catch{return{fileCount:0,storageMB:0};}
+};
+
+app.post('/api/auth/register',a(async(req,res)=>{
+  const {password='',name='',department='',year='',role='student'}=req.body,email=(req.body.email||'').trim().toLowerCase(),username=(req.body.username||'').trim().toLowerCase();
+  if(!/^\S+@\S+\.\S+$/.test(email))return err(res,400,'Enter a valid email');
+  const college=email.split('@')[1];
+  if(process.env.ALLOW_ANY_EMAIL!=='true'&&FREE.includes(college))return err(res,400,'Use your college email to join');
+  if(!/^[a-z0-9_.]{3,20}$/.test(username))return err(res,400,'Username: 3 to 20 letters, numbers, dots or underscores');
+  if(password.length<6)return err(res,400,'Password must be at least 6 characters');
+  const safeRole=['student','teacher','principal'].includes(role)?role:'student';
+  const u=await User.create({
+    email,username,college,name:name.trim()||username,role:safeRole,
+    department:String(department).trim().slice(0,50),
+    year:String(year).trim().slice(0,20),
+    hash:await bcrypt.hash(password,10)
+  });
+  res.json({token:sign(u),user:meView(u)});
+}));
+
+app.post('/api/auth/login',a(async(req,res)=>{
+  const u=await User.findOne({email:(req.body.email||'').trim().toLowerCase()});
+  if(!u||!(await bcrypt.compare(req.body.password||'',u.hash)))return err(res,400,'Wrong email or password');
+  res.json({token:sign(u),user:meView(u)});
+}));
+
+app.get('/api/me',auth,(req,res)=>res.json(meView(req.user)));
+
+app.put('/api/me',auth,upload.single('avatar'),a(async(req,res)=>{
+  const u=req.user;
+  if(req.body.name!==undefined)u.name=req.body.name.trim().slice(0,40)||u.username;
+  if(req.body.username!==undefined){
+    const un=req.body.username.trim().toLowerCase();
+    if(!/^[a-z0-9_.]{3,20}$/.test(un))return err(res,400,'Username: 3 to 20 letters, numbers, dots or underscores');
+    u.username=un;
+  }
+  if(req.body.bio!==undefined)u.bio=req.body.bio.slice(0,150);
+  if(req.body.department!==undefined)u.department=req.body.department.trim().slice(0,50);
+  if(req.body.year!==undefined)u.year=req.body.year.trim().slice(0,20);
+  if(req.body.interests!==undefined){
+    const list=Array.isArray(req.body.interests)?req.body.interests:String(req.body.interests).split(',');
+    u.interests=list.map(s=>s.trim().slice(0,24)).filter(Boolean).slice(0,8);
+  }
+  if(req.body.settings!==undefined){
+    let s=req.body.settings;
+    if(typeof s==='string')try{s=JSON.parse(s);}catch{s={};}
+    const RADIUM=['radium','cyan','violet','amber','rose'];
+    if(s.glow&&RADIUM.includes(s.glow)&&!u.pro)return err(res,403,'Upgrade to Quadra Pro to unlock Radium Glow modes');
+    u.settings={
+      theme:['light','dark'].includes(s.theme)?s.theme:(u.settings?.theme||'dark'),
+      glow:['default',...RADIUM].includes(s.glow)?s.glow:(u.settings?.glow||'default'),
+      defaultFeed:['all','following'].includes(s.defaultFeed)?s.defaultFeed:(u.settings?.defaultFeed||'all'),
+      showAcademic:typeof s.showAcademic==='boolean'?s.showAcademic:(u.settings?.showAcademic!==false),
+      mutedReels:typeof s.mutedReels==='boolean'?s.mutedReels:(u.settings?.mutedReels!==false)
+    };
+  }
+  if(req.file)u.avatar=req.file.filename;
+  await u.save();
+  res.json(meView(u));
+}));
+
+app.post('/api/me/upgrade',auth,a(async(req,res)=>{
+  req.user.pro=true;
+  const g=req.body.glow||req.body.theme;
+  if(g&&['radium','cyan','violet','amber','rose'].includes(g)){
+    req.user.settings={...(req.user.settings||{}),glow:g};
+  }
+  await req.user.save();
+  res.json(meView(req.user));
+}));
+
+app.put('/api/me/password',auth,a(async(req,res)=>{
+  const {currentPassword='',newPassword=''}=req.body;
+  if(!(await bcrypt.compare(currentPassword,req.user.hash)))return err(res,400,'Current password is incorrect');
+  if(newPassword.length<6)return err(res,400,'New password must be at least 6 characters');
+  req.user.hash=await bcrypt.hash(newPassword,10);
+  await req.user.save();
+  res.json({ok:true});
+}));
+
+app.get('/api/posts',auth,a(async(req,res)=>{
+  const q={college:req.user.college};
+  if(['photo','reel','poll'].includes(req.query.type))q.type=req.query.type;
+  if(req.query.category==='Announcements')q.isAnnouncement=true;
+  else if(req.query.category&&req.query.category!=='All')q.category=req.query.category;
+  if(req.query.feed==='following'){
+    const ids=[req.user._id,...(req.user.following||[])];
+    q.author={$in:ids};
+  }
+  if(req.query.saved==='true'){
+    q._id={$in:req.user.savedPosts||[]};
+  }
+  const posts=await Post.find(q).sort({pinned:-1,createdAt:-1}).limit(80).populate('author','username name avatar department year role');
+  res.json(posts.map(p=>shape(p,req.user)));
+}));
+
+app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
+  const isStaff=['teacher','principal'].includes(req.user.role);
+  if(!isStaff){
+    const since=new Date(Date.now()-86400*1000);
+    const todayCount=await Post.countDocuments({author:req.user._id,createdAt:{$gte:since}});
+    if(todayCount>=10){
+      if(req.file)fs.unlink(path.join('uploads',req.file.filename),()=>{});
+      return err(res,429,'Daily limit reached (10 posts per 24h)');
+    }
+  }
+  if(req.file&&req.file.mimetype.startsWith('image')&&req.file.size>10*1024*1024){
+    fs.unlink(path.join('uploads',req.file.filename),()=>{});
+    return err(res,400,'Photos must be under 10 MB');
+  }
+  let poll=null;
+  if(req.body.poll){
+    try{
+      const raw=typeof req.body.poll==='string'?JSON.parse(req.body.poll):req.body.poll;
+      const opts=(raw.options||[]).map(o=>String(o).trim().slice(0,60)).filter(Boolean).slice(0,4);
+      if(raw.question&&raw.question.trim()&&opts.length>=2){
+        poll={question:raw.question.trim().slice(0,120),options:opts.map(text=>({text,votes:[]}))};
+      }
+    }catch{}
+  }
+  const isAnnouncement=isStaff&&(req.body.isAnnouncement==='true'||req.body.isAnnouncement===true);
+  const pinned=isStaff&&(req.body.pinned==='true'||req.body.pinned===true);
+  if(!req.file&&!poll&&!isAnnouncement)return err(res,400,'Choose a photo/video or create a poll');
+  const category=CATEGORIES.includes(req.body.category)?req.body.category:'General';
+  const type=req.file?(req.file.mimetype.startsWith('video')?'reel':'photo'):(poll?'poll':'notice');
+  const p=await Post.create({
+    college:req.user.college,author:req.user._id,type,category,isAnnouncement,pinned,
+    media:req.file?req.file.filename:null,
+    caption:(req.body.caption||'').slice(0,300),
+    poll
+  });
+  res.json(shape(await getPost(p._id),req.user));
+}));
+
+const own=async(req,res)=>{const p=await getPost(req.params.id);if(!p||p.college!==req.user.college){err(res,404,'Post not found');return null;}return p;};
+
+app.post('/api/posts/:id/like',auth,a(async(req,res)=>{
+  const p=await own(req,res);if(!p)return;const id=String(req.user._id);
+  const adding=!p.likes.includes(id);
+  p.likes=adding?[...p.likes,id]:p.likes.filter(x=>x!==id);
+  await p.save();
+  if(adding)await notify(req.user.college,p.author._id,req.user._id,'like',p._id);
+  res.json(shape(p,req.user));
+}));
+
+app.post('/api/posts/:id/save',auth,a(async(req,res)=>{
+  const p=await own(req,res);if(!p)return;
+  const pid=String(p._id);
+  const saved=(req.user.savedPosts||[]).some(x=>String(x)===pid);
+  req.user.savedPosts=saved?req.user.savedPosts.filter(x=>String(x)!==pid):[...(req.user.savedPosts||[]),p._id];
+  await req.user.save();
+  res.json(shape(p,req.user));
+}));
+
+app.post('/api/posts/:id/vote',auth,a(async(req,res)=>{
+  const p=await own(req,res);if(!p||!p.poll?.options?.length)return err(res,400,'No poll on this post');
+  const idx=Number(req.body.optionIndex);
+  if(!Number.isInteger(idx)||idx<0||idx>=p.poll.options.length)return err(res,400,'Invalid poll option');
+  const uid=String(req.user._id);
+  p.poll.options.forEach(o=>{o.votes=o.votes.filter(v=>v!==uid);});
+  p.poll.options[idx].votes.push(uid);
+  await p.save();
+  res.json(shape(p,req.user));
+}));
+
+app.post('/api/posts/:id/comments',auth,a(async(req,res)=>{
+  const p=await own(req,res);if(!p)return;const text=(req.body.text||'').trim();
+  if(!text||text.length>200)return err(res,400,'Comments must be 1 to 200 characters');
+  p.comments.push({username:req.user.username,text});await p.save();
+  await notify(req.user.college,p.author._id,req.user._id,'comment',p._id,text);
+  res.json(shape(p,req.user));
+}));
+
+app.post('/api/posts/:id/pin',auth,a(async(req,res)=>{
+  if(!['teacher','principal'].includes(req.user.role))return err(res,403,'Only teachers and the principal can pin posts');
+  const p=await own(req,res);if(!p)return;
+  p.pinned=!p.pinned;
+  await p.save();
+  res.json(shape(p,req.user));
+}));
+
+app.delete('/api/posts/:id',auth,a(async(req,res)=>{
+  const p=await own(req,res);if(!p)return;
+  const isOwner=String(p.author._id)===String(req.user._id);
+  const canMod=req.user.role==='principal'||(req.user.role==='teacher'&&p.author.role==='student');
+  if(!isOwner&&!canMod)return err(res,403,'You can only delete your own posts');
+  if(p.media)fs.unlink(path.join('uploads',p.media),()=>{});
+  await p.deleteOne();res.json({ok:true});
+}));
+
+// Stories (24h)
+app.get('/api/stories',auth,a(async(req,res)=>{
+  const since=new Date(Date.now()-86400*1000);
+  const stories=await Story.find({college:req.user.college,createdAt:{$gte:since}}).sort({createdAt:-1}).populate('author','username name avatar role');
+  const uid=String(req.user._id);
+  res.json(stories.map(s=>({
+    id:s._id,media:url(s.media),caption:s.caption,createdAt:s.createdAt,
+    viewed:s.views.includes(uid),views:s.views.length,
+    mine:String(s.author._id)===uid||['teacher','principal'].includes(req.user.role),
+    author:{username:s.author.username,name:s.author.name,avatar:url(s.author.avatar),role:s.author.role||'student'}
+  })));
+}));
+
+app.post('/api/stories',auth,upload.single('media'),a(async(req,res)=>{
+  if(!req.file)return err(res,400,'Choose a photo or video for your story');
+  const s=await Story.create({college:req.user.college,author:req.user._id,media:req.file.filename,caption:(req.body.caption||'').slice(0,120)});
+  res.json({id:s._id});
+}));
+
+app.post('/api/stories/:id/view',auth,a(async(req,res)=>{
+  const s=await Story.findById(req.params.id);
+  if(!s||s.college!==req.user.college)return err(res,404,'Story not found');
+  const uid=String(req.user._id);
+  if(!s.views.includes(uid)){s.views.push(uid);await s.save();}
+  res.json({ok:true});
+}));
+
+app.delete('/api/stories/:id',auth,a(async(req,res)=>{
+  const s=await Story.findById(req.params.id);
+  if(!s||s.college!==req.user.college)return err(res,404,'Story not found');
+  const isStaff=['teacher','principal'].includes(req.user.role);
+  if(String(s.author)!==String(req.user._id)&&!isStaff)return err(res,403,'Cannot delete this story');
+  if(s.media)fs.unlink(path.join('uploads',s.media),()=>{});
+  await s.deleteOne();res.json({ok:true});
+}));
+
+// Campus Staff / Principal Admin
+app.get('/api/campus/admin',auth,a(async(req,res)=>{
+  if(!['teacher','principal'].includes(req.user.role))return err(res,403,'Faculty or Principal access required');
+  const members=await User.find({college:req.user.college}).sort({role:1,username:1});
+  const totalPosts=await Post.countDocuments({college:req.user.college});
+  const announcements=await Post.countDocuments({college:req.user.college,isAnnouncement:true});
+  const {fileCount,storageMB}=getStorageStats();
+  res.json({
+    stats:{
+      totalUsers:members.length,
+      students:members.filter(m=>m.role==='student').length,
+      teachers:members.filter(m=>m.role==='teacher').length,
+      principals:members.filter(m=>m.role==='principal').length,
+      totalPosts,
+      announcements,
+      fileCount,
+      storageMB
+    },
+    members:members.map(meView)
+  });
+}));
+
+app.post('/api/campus/cleanup',auth,a(async(req,res)=>{
+  if(req.user.role!=='principal')return err(res,403,'Only the Principal can run storage cleanup');
+  const days=Math.max(1,Number(req.body.days)||90);
+  const cutoff=new Date(Date.now()-days*86400*1000);
+  const oldPosts=await Post.find({college:req.user.college,pinned:false,isAnnouncement:false,createdAt:{$lt:cutoff}},'media');
+  for(const p of oldPosts){if(p.media)fs.unlink(path.join('uploads',p.media),()=>{});}
+  const del=await Post.deleteMany({college:req.user.college,pinned:false,isAnnouncement:false,createdAt:{$lt:cutoff}});
+  const orphansRemoved=await cleanupUploads();
+  res.json({postsRemoved:del.deletedCount||0,filesRemoved:orphansRemoved});
+}));
+
+app.put('/api/campus/users/:username/role',auth,a(async(req,res)=>{
+  if(req.user.role!=='principal')return err(res,403,'Only the Principal can change member roles');
+  const {role}=req.body;
+  if(!['student','teacher','principal'].includes(role))return err(res,400,'Invalid role');
+  const target=await User.findOne({username:req.params.username.toLowerCase(),college:req.user.college});
+  if(!target)return err(res,404,'Member not found');
+  target.role=role;
+  await target.save();
+  res.json(meView(target));
+}));
+
+// Notifications
+app.get('/api/notifications',auth,a(async(req,res)=>{
+  const list=await Notification.find({recipient:req.user._id}).sort({createdAt:-1}).limit(40).populate('actor','username name avatar');
+  res.json({
+    unread:list.filter(n=>!n.read).length,
+    items:list.map(n=>({
+      id:n._id,type:n.type,text:n.text,read:n.read,createdAt:n.createdAt,postId:n.post,
+      actor:n.actor?{username:n.actor.username,name:n.actor.name,avatar:url(n.actor.avatar)}:null
+    }))
+  });
+}));
+
+app.post('/api/notifications/read',auth,a(async(req,res)=>{
+  await Notification.updateMany({recipient:req.user._id,read:false},{read:true});
+  res.json({ok:true});
+}));
+
+// Users & Search
+app.get('/api/users/:username',auth,a(async(req,res)=>{
+  const u=await User.findOne({username:req.params.username.toLowerCase(),college:req.user.college});
+  if(!u)return err(res,404,'Nobody from your college has this username');
+  const posts=await Post.find({author:u._id}).sort({pinned:-1,createdAt:-1}).populate('author','username name avatar department year role');
+  const showAcad=u.settings?.showAcademic!==false||String(u._id)===String(req.user._id);
+  res.json({
+    user:{
+      username:u.username,name:u.name,bio:u.bio,avatar:url(u.avatar),role:u.role||'student',
+      department:showAcad?u.department:'',year:showAcad?u.year:'',interests:showAcad?(u.interests||[]):[],
+      followers:u.followers.length,following:u.following.length,
+      isMe:String(u._id)===String(req.user._id),isFollowing:u.followers.includes(String(req.user._id))
+    },
+    posts:posts.map(p=>shape(p,req.user))
+  });
+}));
+
+app.post('/api/users/:username/follow',auth,a(async(req,res)=>{
+  const t=await User.findOne({username:req.params.username.toLowerCase(),college:req.user.college});
+  if(!t||String(t._id)===String(req.user._id))return err(res,400,'Cannot follow this account');
+  const me=String(req.user._id),on=t.followers.includes(me);
+  t.followers=on?t.followers.filter(x=>x!==me):[...t.followers,me];
+  req.user.following=on?req.user.following.filter(x=>x!==String(t._id)):[...req.user.following,String(t._id)];
+  await Promise.all([t.save(),req.user.save()]);
+  if(!on)await notify(req.user.college,t._id,req.user._id,'follow');
+  res.json({isFollowing:!on,followers:t.followers.length});
+}));
+
+app.get('/api/search',auth,a(async(req,res)=>{
+  const raw=(req.query.q||'').trim();
+  if(!raw){
+    const users=await User.find({college:req.user.college,_id:{$ne:req.user._id}}).sort({_id:-1}).limit(12);
+    return res.json(users.map(meView));
+  }
+  const q=raw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const users=await User.find({college:req.user.college,$or:[{username:new RegExp(q,'i')},{name:new RegExp(q,'i')},{department:new RegExp(q,'i')}]}).limit(15);
+  res.json(users.map(meView));
+}));
+
+mongoose.connect(process.env.MONGO_URI||'mongodb://127.0.0.1:27017/campusgram')
+  .then(()=>{
+    cleanupUploads();
+    setInterval(cleanupUploads,30*60*1000);
+    app.listen(process.env.PORT||5000,()=>console.log('CampusGram API running'));
+  })
+  .catch(e=>{console.error('MongoDB connection failed:',e.message);process.exit(1);});
