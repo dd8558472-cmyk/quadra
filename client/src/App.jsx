@@ -61,6 +61,14 @@ const Icon=({n,fill,s=22})=>(
 const API_BASE=import.meta.env.VITE_API_URL||'';
 const mediaUrl=u=>u?(u.startsWith('http')?u:API_BASE+u):null;
 const setNativeAppIcon=id=>{try{window.Capacitor?.Plugins?.AppIcon?.setIcon?.({icon:id||'default'});}catch{}};
+const getNativeNotify=()=>window.Capacitor?.Plugins?.Notify||null;
+const sendAlert=(title,body)=>{
+  const nn=getNativeNotify();
+  if(nn){nn.show({title,body}).catch(()=>{});return;}
+  if(typeof Notification!=='undefined'&&Notification.permission==='granted'){
+    try{new Notification(title,{body,icon:'/quadra-logo.jpg'});}catch{}
+  }
+};
 const detectLocation=()=>new Promise((resolve,reject)=>{
   if(!navigator.geolocation)return reject(new Error('Location is not supported on this device'));
   navigator.geolocation.getCurrentPosition(async pos=>{
@@ -946,16 +954,35 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
   const [updateInfo,setUpdateInfo]=useState(null);
   const [checking,setChecking]=useState(false);
   const [locBusy,setLocBusy]=useState(false);
-  const [notifPerm,setNotifPerm]=useState(typeof Notification!=='undefined'?Notification.permission:'unsupported');
+  const [notifPerm,setNotifPerm]=useState(typeof Notification!=='undefined'?Notification.permission:'default');
+
+  useEffect(()=>{
+    const nn=getNativeNotify();
+    if(nn)nn.getStatus().then(r=>setNotifPerm(r.status)).catch(()=>{});
+  },[]);
 
   const allowNotifications=async()=>{
-    if(typeof Notification==='undefined')return flash('Notifications not supported on this device');
+    const nn=getNativeNotify();
+    if(nn){
+      try{
+        const r=await nn.requestPermission();
+        setNotifPerm(r.status);
+        if(r.status==='granted'){
+          flash('Notifications enabled!');
+          sendAlert('Quadra','You will now get alerts for reels, stories, likes & comments!');
+        }else{
+          flash('Notifications blocked. Enable them in phone Settings.');
+        }
+      }catch{flash('Could not request notification permission');}
+      return;
+    }
+    if(typeof Notification==='undefined')return flash('Notifications not supported on this browser');
     try{
       const res=await Notification.requestPermission();
       setNotifPerm(res);
       if(res==='granted'){
         flash('Notifications enabled!');
-        try{new Notification('Quadra',{body:'You will now get alerts for reels, stories, likes & comments!',icon:'/quadra-logo.jpg'});}catch{}
+        sendAlert('Quadra','You will now get alerts for reels, stories, likes & comments!');
       }else if(res==='denied'){
         flash('Notifications blocked. Enable them in phone/browser Settings.');
       }
@@ -1204,7 +1231,7 @@ export default function App(){
       api('/notifications','GET',null,token).then(d=>{
         setUnread(d.unread);
         const top=d.items?.[0];
-        if(top&&!top.read&&lastNotifId.current&&top.id!==lastNotifId.current&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
+        if(top&&!top.read&&lastNotifId.current&&top.id!==lastNotifId.current){
           const who=top.actor?.username||'Someone';
           const msg=top.type==='like'?`${who} liked your post`
             :top.type==='comment'?`${who} commented: "${top.text}"`
@@ -1212,7 +1239,7 @@ export default function App(){
             :top.type==='reel'?`${who} posted a new reel`
             :top.type==='story'?`${who} added to their story`
             :'New activity on Quadra';
-          try{new Notification('Quadra',{body:msg,icon:'/quadra-logo.jpg'});}catch{}
+          sendAlert('Quadra',msg);
         }
         if(top)lastNotifId.current=top.id;
       }).catch(()=>{});
