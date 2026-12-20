@@ -18,7 +18,9 @@ const P={
   moon:'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
   sun:'M12 3v2M12 19v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M3 12h2M19 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
   shield:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
-  pin:'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'
+  pin:'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z',
+  eye:'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  star:'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z'
 };
 const CATEGORIES=['All','Announcements','General','Events & Fests','Clubs','Study & Notes','Lost & Found','Memes','Shoutouts'];
 const POST_CATS=CATEGORIES.slice(2);
@@ -237,6 +239,7 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
           <Avatar u={p.author}/>
           <span>
             <b>{p.author.username}</b><RoleBadge role={p.author.role}/>
+            {p.isFavAuthor&&<span className="fav-badge">★ Fav</span>}
             {sub&&<span className="post-sub">{sub}</span>}
           </span>
         </button>
@@ -270,10 +273,14 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
         <button className={'ic'+(p.liked?' liked':'')} aria-label="Like" aria-pressed={p.liked} onClick={()=>act(`/posts/${p.id}/like`)}>
           <Icon n="heart" fill={p.liked}/>
         </button>
-        <button className="ic" aria-label="Comments" onClick={()=>setOpen(!open)}><Icon n="comment"/></button>
+        <button className="ic-btn" aria-label="Comments" onClick={()=>setOpen(!open)}>
+          <Icon n="comment" s={20}/>
+          <span>{p.comments.length>0?`${p.comments.length} ${p.comments.length===1?'Comment':'Comments'}`:'Comment'}</span>
+        </button>
         <button className={'ic'+(p.saved?' saved':'')} aria-label="Save post" aria-pressed={p.saved} onClick={()=>act(`/posts/${p.id}/save`)}>
           <Icon n="bookmark" fill={p.saved}/>
         </button>
+        {p.type==='reel'&&<span className="views-pill" title="Views"><Icon n="eye" s={16}/>{p.views||0}</span>}
         <span className="grow"/>
         {p.canPin&&<button className={'ic'+(p.pinned?' saved':'')} aria-label={p.pinned?'Unpin post':'Pin post'} title={p.pinned?'Unpin':'Pin to top'} onClick={()=>act(`/posts/${p.id}/pin`)}>
           <Icon n="pin" fill={p.pinned}/>
@@ -284,6 +291,7 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
       </div>
       <p className="likes">{p.likes} {p.likes===1?'like':'likes'}</p>
       {p.caption&&(p.media||p.poll)&&<p className="cap"><b>{p.author.username}</b> {p.caption}</p>}
+      {p.taggedUser&&<button type="button" className="tag-pill" onClick={()=>openUser(p.taggedUser)}>★ Tagged @{p.taggedUser}</button>}
       {open&&(
         <div className="comments">
           {p.comments.map((x,i)=><p key={i}><b>{x.username}</b> {x.text}</p>)}
@@ -300,23 +308,34 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
 function Reel({p,token,refresh,flash,openUser,onComment,mutedDefault}){
   const ref=useRef();
   const [muted,setMuted]=useState(mutedDefault);
+  const [views,setViews]=useState(p.views||0);
+  const viewedRef=useRef(false);
   useEffect(()=>{
     const v=ref.current;
-    const io=new IntersectionObserver(([e])=>{e.isIntersecting?v.play().catch(()=>{}):v.pause();},{threshold:.7});
+    const io=new IntersectionObserver(([e])=>{
+      if(e.isIntersecting){
+        v.play().catch(()=>{});
+        if(!viewedRef.current){
+          viewedRef.current=true;
+          api(`/posts/${p.id}/view`,'POST',{},token).then(r=>setViews(r.views)).catch(()=>{});
+        }
+      }else{v.pause();}
+    },{threshold:.7});
     io.observe(v);
     return()=>io.disconnect();
-  },[]);
+  },[p.id,token]);
   const like=async()=>{try{await api(`/posts/${p.id}/like`,'POST',{},token);refresh();}catch(x){flash(x.message);}};
   return(
     <div className="reel">
       <video ref={ref} src={mediaUrl(p.media)} loop playsInline muted={muted} onClick={e=>{const v=e.target;v.paused?v.play():v.pause();setMuted(false);}}/>
       <div className="reel-info">
-        <button className="who" onClick={()=>openUser(p.author.username)}><Avatar u={p.author} s={32}/><b>{p.author.username}</b></button>
+        <button className="who" onClick={()=>openUser(p.author.username)}><Avatar u={p.author} s={32}/><b>{p.author.username}</b>{p.isFavAuthor&&<span className="fav-badge">★ Fav</span>}</button>
         <p>{p.caption}</p>
       </div>
       <div className="reel-side">
         <button className={'ic'+(p.liked?' liked':'')} aria-label="Like" onClick={like}><Icon n="heart" fill={p.liked} s={28}/></button><span>{p.likes}</span>
         <button className="ic" aria-label="Comments" onClick={onComment}><Icon n="comment" s={28}/></button><span>{p.comments.length}</span>
+        <Icon n="eye" s={24}/><span>{views}</span>
       </div>
     </div>
   );
@@ -334,6 +353,7 @@ function Feed({type,token,me,flash,openUser,openPost,onAddStory,onOpenStory}){
     const params=new URLSearchParams();
     if(type)params.set('type',type);
     if(!type&&scope==='following')params.set('feed','following');
+    if(!type&&scope==='favorites')params.set('feed','favorites');
     if(!type&&cat!=='All')params.set('category',cat);
     const qs=params.toString();
     api('/posts'+(qs?'?'+qs:''),'GET',null,token).then(setPosts).catch(x=>flash(x.message));
@@ -359,6 +379,7 @@ function Feed({type,token,me,flash,openUser,openPost,onAddStory,onOpenStory}){
         <div className="seg" role="tablist" aria-label="Feed scope">
           <button type="button" role="tab" aria-selected={scope==='all'} className={scope==='all'?'on':''} onClick={()=>setScope('all')}>All Campus</button>
           <button type="button" role="tab" aria-selected={scope==='following'} className={scope==='following'?'on':''} onClick={()=>setScope('following')}>Following</button>
+          <button type="button" role="tab" aria-selected={scope==='favorites'} className={scope==='favorites'?'on':''} onClick={()=>setScope('favorites')}>★ Favorites</button>
         </div>
         <div className="pills" aria-label="Filter by category">
           {CATEGORIES.map(c=><button key={c} type="button" className={'pill'+(cat===c?' on':'')} onClick={()=>setCat(c)}>{c}</button>)}
@@ -384,11 +405,12 @@ function CreateModal({open,me,token,onClose,onDone,flash}){
   const [opts,setOpts]=useState(['','']);
   const [isAnnouncement,setIsAnnouncement]=useState(false);
   const [pinned,setPinned]=useState(false);
+  const [taggedUser,setTaggedUser]=useState('');
   const [busy,setBusy]=useState(false);
   const prev=file?URL.createObjectURL(file):null;
   const isStaff=['teacher','principal'].includes(me?.role);
 
-  const reset=()=>{setFile(null);setCaption('');setCategory('General');setHasPoll(false);setQuestion('');setOpts(['','']);setIsAnnouncement(false);setPinned(false);};
+  const reset=()=>{setFile(null);setCaption('');setCategory('General');setHasPoll(false);setQuestion('');setOpts(['','']);setIsAnnouncement(false);setPinned(false);setTaggedUser('');};
   const close=()=>{reset();onClose();};
 
   const share=async e=>{
@@ -399,6 +421,7 @@ function CreateModal({open,me,token,onClose,onDone,flash}){
     if(file)fd.append('media',file);
     fd.append('caption',caption);
     fd.append('category',category);
+    if(taggedUser.trim())fd.append('taggedUser',taggedUser.trim());
     if(isStaff){
       fd.append('isAnnouncement',String(isAnnouncement));
       fd.append('pinned',String(pinned));
@@ -461,6 +484,7 @@ function CreateModal({open,me,token,onClose,onDone,flash}){
             </div>
           </div>
         )}
+        <label>Tag Favorite Person (optional)<input value={taggedUser} maxLength={25} onChange={e=>setTaggedUser(e.target.value)} placeholder="@username"/></label>
         <textarea value={caption} maxLength={300} onChange={e=>setCaption(e.target.value)} placeholder={isAnnouncement?'Write your official announcement...':'Write a caption...'} aria-label="Caption"/>
         <button className="btn" disabled={busy}>{busy?'Sharing...':'Share'}</button>
       </form>
@@ -523,7 +547,8 @@ function StoryViewerModal({story,token,onClose,onDeleted,flash}){
             :<img src={mediaUrl(story.media)} alt={story.caption||'Campus story'}/>}
           <div className="story-top">
             <div className="who"><Avatar u={story.author} s={32}/><b id="story-author">{story.author.username}</b><small>{ago(story.createdAt)}</small></div>
-            <div>
+            <div style={{display:'flex',alignItems:'center'}}>
+              <span className="story-views" title="Views"><Icon n="eye" s={15}/>{story.views||0}</span>
               {story.mine&&<button type="button" className="ic" style={{color:'#fff'}} aria-label="Delete story" onClick={del}><Icon n="trash" s={18}/></button>}
               <button type="button" className="ic" style={{color:'#fff'}} aria-label="Close" onClick={onClose}><Icon n="close" s={20}/></button>
             </div>
@@ -552,6 +577,7 @@ function Profile({username,token,flash,openPost,onOpenSettings}){
   if(!d)return <p className="empty">Loading profile...</p>;
   const u=d.user;
   const follow=async()=>{try{await api(`/users/${u.username}/follow`,'POST',{},token);load();}catch(x){flash(x.message);}};
+  const toggleFav=async()=>{try{await api(`/users/${u.username}/favorite`,'POST',{},token);load();}catch(x){flash(x.message);}};
   const list=tab==='saved'?(saved||[]):d.posts;
 
   return(
@@ -559,7 +585,7 @@ function Profile({username,token,flash,openPost,onOpenSettings}){
       <div className="card p-head">
         <Avatar u={u} s={96}/>
         <div>
-          <h2>{u.username}<RoleBadge role={u.role}/></h2>
+          <h2>{u.username}<RoleBadge role={u.role}/>{u.isFavorite&&<span className="fav-badge">★ Fav</span>}</h2>
           <p className="p-name">{u.name}</p>
           {(u.department||u.year)&&<p className="acad">{[u.department,u.year&&`Class of ${u.year}`].filter(Boolean).join(' · ')}</p>}
           {u.bio&&<p>{u.bio}</p>}
@@ -574,7 +600,10 @@ function Profile({username,token,flash,openPost,onOpenSettings}){
           <div className="p-actions">
             {u.isMe
               ?<button className="btn small" onClick={onOpenSettings}>Edit profile &amp; settings</button>
-              :<button className={'btn small'+(u.isFollowing?' ghost':'')} onClick={follow}>{u.isFollowing?'Following':'Follow'}</button>}
+              :<>
+                <button className={'btn small'+(u.isFollowing?' ghost':'')} onClick={follow}>{u.isFollowing?'Following':'Follow'}</button>
+                <button className={'btn small'+(u.isFavorite?'':' ghost')} onClick={toggleFav}>{u.isFavorite?'★ Favorited':'☆ Favorite'}</button>
+              </>}
           </div>
         </div>
       </div>

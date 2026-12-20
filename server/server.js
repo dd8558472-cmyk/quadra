@@ -88,6 +88,7 @@ const User=mongoose.model('User',new mongoose.Schema({
   interests:{type:[String],default:[]},
   followers:[String],
   following:[String],
+  favorites:[String],
   savedPosts:[{type:mongoose.Schema.Types.ObjectId,ref:'Post'}],
   settings:{
     theme:{type:String,default:'dark'},
@@ -108,6 +109,8 @@ const Post=mongoose.model('Post',new mongoose.Schema({
   pinned:{type:Boolean,default:false},
   media:String,
   caption:{type:String,default:''},
+  taggedUser:{type:String,default:''},
+  views:[String],
   poll:{
     question:String,
     options:[{text:String,votes:[String]}]
@@ -154,8 +157,10 @@ const shape=(p,u)=>{
   }:null;
   return{
     id:p._id,type:p.type,category:p.category||'General',isAnnouncement:!!p.isAnnouncement,pinned:!!p.pinned,
-    media:url(p.media),caption:p.caption,poll,
+    media:url(p.media),caption:p.caption,taggedUser:p.taggedUser||'',poll,
+    views:(p.views||[]).length,
     likes:p.likes.length,liked:p.likes.includes(uid),saved,
+    isFavAuthor:(u.favorites||[]).includes(String(p.author._id)),
     mine:String(p.author._id)===uid,
     canModerate:String(p.author._id)===uid||u.role==='principal'||(u.role==='teacher'&&p.author.role==='student'),
     canPin:u.role==='principal'||u.role==='teacher',
@@ -319,6 +324,9 @@ app.get('/api/posts',auth,a(async(req,res)=>{
     const ids=[req.user._id,...(req.user.following||[])];
     q.author={$in:ids};
   }
+  if(req.query.feed==='favorites'){
+    q.author={$in:req.user.favorites||[]};
+  }
   if(req.query.saved==='true'){
     q._id={$in:req.user.savedPosts||[]};
   }
@@ -355,10 +363,12 @@ app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
   if(!req.file&&!poll&&!isAnnouncement)return err(res,400,'Choose a photo/video or create a poll');
   const category=CATEGORIES.includes(req.body.category)?req.body.category:'General';
   const type=req.file?(req.file.mimetype.startsWith('video')?'reel':'photo'):(poll?'poll':'notice');
+  const taggedUser=(req.body.taggedUser||'').trim().replace(/^@/,'').toLowerCase().slice(0,20);
   const p=await Post.create({
     college:req.user.college,author:req.user._id,type,category,isAnnouncement,pinned,
     media:req.file?req.file.filename:null,
     caption:(req.body.caption||'').slice(0,300),
+    taggedUser,
     poll
   });
   res.json(shape(await getPost(p._id),req.user));
@@ -370,6 +380,13 @@ const own=async(req,res)=>{
   if(!p||p.college!==req.user.college){err(res,404,'Post not found');return null;}
   return p;
 };
+
+app.post('/api/posts/:id/view',auth,a(async(req,res)=>{
+  const p=await own(req,res);if(!p)return;
+  const uid=String(req.user._id);
+  if(!(p.views||[]).includes(uid)){p.views=[...(p.views||[]),uid];await p.save();}
+  res.json({views:p.views.length});
+}));
 
 app.post('/api/posts/:id/like',auth,a(async(req,res)=>{
   const p=await own(req,res);if(!p)return;const id=String(req.user._id);
@@ -533,7 +550,9 @@ app.get('/api/users/:username',auth,a(async(req,res)=>{
       username:u.username,name:u.name,bio:u.bio,avatar:url(u.avatar),role:u.role||'student',
       department:showAcad?u.department:'',year:showAcad?u.year:'',interests:showAcad?(u.interests||[]):[],
       followers:u.followers.length,following:u.following.length,
-      isMe:String(u._id)===String(req.user._id),isFollowing:u.followers.includes(String(req.user._id))
+      isMe:String(u._id)===String(req.user._id),
+      isFollowing:u.followers.includes(String(req.user._id)),
+      isFavorite:(req.user.favorites||[]).includes(String(u._id))
     },
     posts:posts.map(p=>shape(p,req.user))
   });
@@ -548,6 +567,15 @@ app.post('/api/users/:username/follow',auth,a(async(req,res)=>{
   await Promise.all([t.save(),req.user.save()]);
   if(!on)await notify(req.user.college,t._id,req.user._id,'follow');
   res.json({isFollowing:!on,followers:t.followers.length});
+}));
+
+app.post('/api/users/:username/favorite',auth,a(async(req,res)=>{
+  const t=await User.findOne({username:req.params.username.toLowerCase(),college:req.user.college});
+  if(!t||String(t._id)===String(req.user._id))return err(res,400,'Cannot favorite this account');
+  const tid=String(t._id),favs=req.user.favorites||[],on=favs.includes(tid);
+  req.user.favorites=on?favs.filter(x=>x!==tid):[...favs,tid];
+  await req.user.save();
+  res.json({isFavorite:!on});
 }));
 
 app.get('/api/search',auth,a(async(req,res)=>{
