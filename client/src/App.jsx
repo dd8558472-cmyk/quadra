@@ -27,13 +27,14 @@ const FREE_MODES=[
   {id:'dark',name:'Dark Mode'}
 ];
 const GLOW_MODES=[
-  {id:'radium',name:'Radium Green',dot:'#39FF14'},
-  {id:'cyan',name:'Radium Cyan',dot:'#00F5FF'},
-  {id:'violet',name:'Radium Violet',dot:'#A855F7'},
-  {id:'amber',name:'Radium Gold',dot:'#FFD600'},
-  {id:'rose',name:'Radium Pink',dot:'#FF1E56'}
+  {id:'radium',name:'Radium Green',dot:'#39FF14',c1:'#39FF14',c2:'#00FF88'},
+  {id:'cyan',name:'Radium Cyan',dot:'#00F5FF',c1:'#00F5FF',c2:'#00B4FF'},
+  {id:'violet',name:'Radium Violet',dot:'#A855F7',c1:'#A855F7',c2:'#FF2E93'},
+  {id:'amber',name:'Radium Gold',dot:'#FFD600',c1:'#FFD600',c2:'#FF6D00'},
+  {id:'rose',name:'Radium Pink',dot:'#FF1E56',c1:'#FF1E56',c2:'#FF00AA'}
 ];
 const ALL_MODES=[...FREE_MODES,...GLOW_MODES];
+const LOGO_MODES=[{id:'default',name:'Classic Quadra'},...GLOW_MODES.map(m=>({id:m.id,name:m.name,c1:m.c1,c2:m.c2,dot:m.dot}))];
 
 const Icon=({n,fill,s=22})=>(
   <svg viewBox="0 0 24 24" width={s} height={s} fill={fill?'currentColor':'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -62,9 +63,31 @@ const Avatar=({u,s=36})=>u?.avatar
   ?<img className="av" style={{width:s,height:s}} src={u.avatar} alt=""/>
   :<span className="av ph" style={{width:s,height:s,fontSize:s*.42}}>{(u?.username||'?')[0].toUpperCase()}</span>;
 
-const Logo=()=>(
+const LogoMark=({logoId='default',s=32})=>{
+  const m=GLOW_MODES.find(x=>x.id===logoId);
+  if(!m)return <img src="/quadra-logo.jpg" alt="Quadra logo" width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
+  const gid=`qlogo-${m.id}-${s}`;
+  return(
+    <svg width={s} height={s} viewBox="0 0 36 36" aria-hidden="true" style={{flex:'none',filter:`drop-shadow(0 0 8px ${m.dot})`}}>
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={m.c1}/>
+          <stop offset="100%" stopColor={m.c2}/>
+        </linearGradient>
+      </defs>
+      <rect width="36" height="36" rx="10" fill="#080808" stroke={`url(#${gid})`} strokeWidth="1.5"/>
+      <rect x="8" y="8" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`}/>
+      <rect x="19.5" y="8" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`} fillOpacity=".82"/>
+      <rect x="8" y="19.5" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`} fillOpacity=".82"/>
+      <rect x="19.5" y="19.5" width="8.5" height="8.5" rx="3" fill={`url(#${gid})`}/>
+      <path d="M24 24l6 6" stroke={`url(#${gid})`} strokeWidth="4" strokeLinecap="round"/>
+    </svg>
+  );
+};
+
+const Logo=({logoId='default'})=>(
   <div className="logo">
-    <img src="/quadra-logo.jpg" alt="Quadra logo" width="32" height="32" style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>
+    <LogoMark logoId={logoId} s={32}/>
     Quadra
   </div>
 );
@@ -713,15 +736,20 @@ function Toggle({checked,onChange,label}){
   );
 }
 
-function UpgradeModal({open,pendingGlow,token,onClose,onUpgraded,flash}){
+function UpgradeModal({open,pendingUpgrade,token,onClose,onUpgraded,flash}){
   const [busy,setBusy]=useState(false);
   const activate=async()=>{
     setBusy(true);
     try{
-      const user=await api('/me/upgrade','POST',{glow:pendingGlow||'radium'},token);
-      localStorage.setItem('cg_glow',user.settings.glow);
+      const body={};
+      if(pendingUpgrade?.glow)body.glow=pendingUpgrade.glow;
+      if(pendingUpgrade?.logo)body.logo=pendingUpgrade.logo;
+      if(!body.glow&&!body.logo)body.glow='radium';
+      const user=await api('/me/upgrade','POST',body,token);
+      localStorage.setItem('cg_glow',user.settings.glow||'default');
+      localStorage.setItem('cg_logo',user.settings.logo||'default');
       onUpgraded(user);
-      flash('Quadra Pro activated! Radium Glow unlocked');
+      flash('Quadra Pro activated! Radium Glows & Logos unlocked');
       onClose();
     }catch(x){flash(x.message);}
     setBusy(false);
@@ -730,21 +758,21 @@ function UpgradeModal({open,pendingGlow,token,onClose,onUpgraded,flash}){
     <Modal open={open} onClose={onClose} labelledBy="pro-title">
       <div className="card modal">
         <header>
-          <h1 id="pro-title">Unlock Radium Glows</h1>
+          <h1 id="pro-title">Unlock Quadra Pro</h1>
           <button type="button" className="ic" aria-label="Close" onClick={onClose}><Icon n="close"/></button>
         </header>
-        <p className="hint">Light &amp; Dark modes are free for everyone. Upgrade to <b>Quadra Pro</b> to use all 5 luminous Radium Glow colours in both Light and Dark mode:</p>
+        <p className="hint">Upgrade to <b>Quadra Pro</b> to unlock all <b>5 Radium Glow themes</b> (Light &amp; Dark) and all <b>5 Radium Glowing App Logos</b>:</p>
         <div className="theme-grid">
           {GLOW_MODES.map(m=>(
-            <div key={m.id} className={'theme-opt'+(pendingGlow===m.id?' on':'')}>
-              <span className={'theme-swatch '+m.id}/>
+            <div key={m.id} className={'theme-opt'+(pendingUpgrade?.glow===m.id||pendingUpgrade?.logo===m.id?' on':'')}>
+              <LogoMark logoId={m.id} s={26}/>
               <span>{m.name}</span>
             </div>
           ))}
         </div>
         <div className="pro-box">
-          <div><b>Quadra Pro Pass</b><small className="hint" style={{display:'block'}}>All 5 Radium Glows (Light &amp; Dark) · ₹49 / semester</small></div>
-          <button type="button" className="btn small" disabled={busy} onClick={activate}>{busy?'Activating...':'Pay ₹49 & Unlock'}</button>
+          <div><b>Quadra Pro Monthly</b><small className="hint" style={{display:'block'}}>5 Radium Glows + 5 Glowing App Logos · ₹49 / month</small></div>
+          <button type="button" className="btn small" disabled={busy} onClick={activate}>{busy?'Activating...':'Pay ₹49/mo & Unlock'}</button>
         </div>
       </div>
     </Modal>
@@ -757,7 +785,7 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
     department:me?.department||'',year:me?.year||'',interests:(me?.interests||[]).join(', ')
   });
   const [avatar,setAvatar]=useState(null);
-  const [prefs,setPrefs]=useState(me?.settings||{theme:'dark',glow:'default',defaultFeed:'all',showAcademic:true,mutedReels:true});
+  const [prefs,setPrefs]=useState(me?.settings||{theme:'dark',glow:'default',logo:'default',defaultFeed:'all',showAcademic:true,mutedReels:true});
   const [pw,setPw]=useState({currentPassword:'',newPassword:''});
   const [busy,setBusy]=useState(false);
 
@@ -777,6 +805,7 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
     setPrefs(next);
     localStorage.setItem('cg_theme',next.theme||'dark');
     localStorage.setItem('cg_glow',next.glow||'default');
+    localStorage.setItem('cg_logo',next.logo||'default');
     try{onMe(await api('/me','PUT',{settings:next},token));flash('Preferences saved');}
     catch(x){flash(x.message);}
   };
@@ -803,17 +832,33 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
         </div>
         <div className="row-between">
           <div><b>Radium Glow Colours</b><small>{me?.pro?'Works in both Light & Dark mode (click active to reset)':'Paid add-on — works in both Light & Dark mode'}</small></div>
-          {!me?.pro&&<button type="button" className="btn small" onClick={()=>onUpgrade('radium')}>Unlock ₹49</button>}
+          {!me?.pro&&<button type="button" className="btn small" onClick={()=>onUpgrade({glow:'radium'})}>Unlock ₹49/mo</button>}
         </div>
         <div className="theme-grid">
           {GLOW_MODES.map(m=>(
             <button key={m.id} type="button" className={'theme-opt'+(prefs.glow===m.id?' on':'')+(!me?.pro?' locked':'')}
-              onClick={()=>me?.pro?updatePref({...prefs,glow:prefs.glow===m.id?'default':m.id}):onUpgrade(m.id)}>
+              onClick={()=>me?.pro?updatePref({...prefs,glow:prefs.glow===m.id?'default':m.id}):onUpgrade({glow:m.id})}>
               <span className={'theme-swatch '+m.id}/>
               <span>{m.name}</span>
               {!me?.pro&&<span className="pro-tag">PRO</span>}
             </button>
           ))}
+        </div>
+        <div className="row-between">
+          <div><b>App Logo (Radium Glowing Logos)</b><small>{me?.pro?'Choose your glowing Quadra app icon':'Classic is free · 5 Radium Glowing Logos require Pro (₹49/mo)'}</small></div>
+        </div>
+        <div className="theme-grid">
+          {LOGO_MODES.map(l=>{
+            const locked=l.id!=='default'&&!me?.pro;
+            return(
+              <button key={l.id} type="button" className={'theme-opt'+((prefs.logo||'default')===l.id?' on':'')+(locked?' locked':'')}
+                onClick={()=>locked?onUpgrade({logo:l.id}):updatePref({...prefs,logo:l.id})}>
+                <LogoMark logoId={l.id} s={26}/>
+                <span>{l.name}</span>
+                {locked&&<span className="pro-tag">PRO</span>}
+              </button>
+            );
+          })}
         </div>
         <div className="row-between">
           <div><b>Default home feed</b><small>Choose what loads first when you open Home</small></div>
@@ -877,7 +922,7 @@ export default function App(){
   const [creatingStory,setCreatingStory]=useState(false);
   const [storyModal,setStoryModal]=useState(null);
   const [modal,setModal]=useState(null);
-  const [upgradeGlow,setUpgradeGlow]=useState(null);
+  const [upgradeReq,setUpgradeReq]=useState(null);
   const [unread,setUnread]=useState(0);
   const [toast,setToast]=useState('');
   const [tick,setTick]=useState(0);
@@ -903,7 +948,7 @@ export default function App(){
 
   const setGlowMode=async id=>{
     if(!me)return;
-    if(!me.pro){setUpgradeGlow(id);return;}
+    if(!me.pro){setUpgradeReq({glow:id});return;}
     const nextGlow=me.settings?.glow===id?'default':id;
     const next={...(me.settings||{}),glow:nextGlow};
     localStorage.setItem('cg_glow',nextGlow);
@@ -941,7 +986,7 @@ export default function App(){
   return(
     <div className="shell">
       <aside className="side">
-        <Logo/>
+        <Logo logoId={me?.settings?.logo||'default'}/>
         {nav.map(([k,i,l,badge])=>(
           <button key={k} className={'nav'+(view.v===k?' on':'')} onClick={()=>setView({v:k})}>
             <Icon n={i}/><span>{l}</span>
@@ -983,10 +1028,10 @@ export default function App(){
         {view.v==='notifs'&&<Notifications token={token} openUser={openUser} openPost={openPost} onRead={()=>setUnread(0)}/>}
         {view.v==='admin'&&isStaff&&<CampusAdmin me={me} token={token} openUser={openUser} flash={flash}/>}
         {view.v==='profile'&&<Profile username={view.u} token={token} flash={flash} openPost={openPost} onOpenSettings={()=>setView({v:'settings'})}/>}
-        {view.v==='settings'&&me&&<Settings me={me} token={token} onMe={setMe} flash={flash} logout={logout} onUpgrade={g=>setUpgradeGlow(g)}/>}
+        {view.v==='settings'&&me&&<Settings me={me} token={token} onMe={setMe} flash={flash} logout={logout} onUpgrade={req=>setUpgradeReq(req)}/>}
       </main>
 
-      <UpgradeModal open={!!upgradeGlow} pendingGlow={upgradeGlow} token={token} flash={flash} onClose={()=>setUpgradeGlow(null)} onUpgraded={setMe}/>
+      <UpgradeModal open={!!upgradeReq} pendingUpgrade={upgradeReq} token={token} flash={flash} onClose={()=>setUpgradeReq(null)} onUpgraded={setMe}/>
 
       <CreateModal open={creating} me={me} token={token} flash={flash} onClose={()=>setCreating(false)} onDone={()=>{setCreating(false);setTick(t=>t+1);}}/>
       <CreateStoryModal open={creatingStory} token={token} flash={flash} onClose={()=>setCreatingStory(false)} onDone={()=>setTick(t=>t+1)}/>

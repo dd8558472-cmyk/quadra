@@ -243,6 +243,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);background:va
 .pro-tag{margin-left:auto;background:var(--grad);color:#fff;border-radius:99px;padding:2px 8px;font-size:10px;font-weight:800;letter-spacing:.04em}
 .theme-opt.locked{opacity:.82}
 .pro-box{padding:14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.logo-opt{display:flex;align-items:center;gap:10px}
 .glow-dots{display:flex;align-items:center;gap:6px}
 .glow-dot{width:14px;height:14px;border-radius:50%;border:1.5px solid transparent;padding:0;transition:transform .15s}
 .glow-dot:hover{transform:scale(1.2)}

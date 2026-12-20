@@ -29,6 +29,7 @@ const User=mongoose.model('User',new mongoose.Schema({
   settings:{
     theme:{type:String,default:'dark'},
     glow:{type:String,default:'default'},
+    logo:{type:String,default:'default'},
     defaultFeed:{type:String,default:'all'},
     showAcademic:{type:Boolean,default:true},
     mutedReels:{type:Boolean,default:true}
@@ -108,6 +109,7 @@ const meView=u=>({
   settings:{
     theme:['light','dark'].includes(u.settings?.theme)?u.settings.theme:'dark',
     glow:['default','radium','cyan','violet','amber','rose'].includes(u.settings?.glow)?u.settings.glow:'default',
+    logo:['default','radium','cyan','violet','amber','rose'].includes(u.settings?.logo)?u.settings.logo:'default',
     defaultFeed:u.settings?.defaultFeed||'all',
     showAcademic:u.settings?.showAcademic!==false,
     mutedReels:u.settings?.mutedReels!==false
@@ -196,10 +198,13 @@ app.put('/api/me',auth,upload.single('avatar'),a(async(req,res)=>{
     let s=req.body.settings;
     if(typeof s==='string')try{s=JSON.parse(s);}catch{s={};}
     const RADIUM=['radium','cyan','violet','amber','rose'];
-    if(s.glow&&RADIUM.includes(s.glow)&&!u.pro)return err(res,403,'Upgrade to Quadra Pro to unlock Radium Glow modes');
+    if((s.glow&&RADIUM.includes(s.glow)||s.logo&&RADIUM.includes(s.logo))&&!u.pro){
+      return err(res,403,'Upgrade to Quadra Pro to unlock Radium Glow themes & logos');
+    }
     u.settings={
       theme:['light','dark'].includes(s.theme)?s.theme:(u.settings?.theme||'dark'),
       glow:['default',...RADIUM].includes(s.glow)?s.glow:(u.settings?.glow||'default'),
+      logo:['default',...RADIUM].includes(s.logo)?s.logo:(u.settings?.logo||'default'),
       defaultFeed:['all','following'].includes(s.defaultFeed)?s.defaultFeed:(u.settings?.defaultFeed||'all'),
       showAcademic:typeof s.showAcademic==='boolean'?s.showAcademic:(u.settings?.showAcademic!==false),
       mutedReels:typeof s.mutedReels==='boolean'?s.mutedReels:(u.settings?.mutedReels!==false)
@@ -213,9 +218,11 @@ app.put('/api/me',auth,upload.single('avatar'),a(async(req,res)=>{
 app.post('/api/me/upgrade',auth,a(async(req,res)=>{
   req.user.pro=true;
   const g=req.body.glow||req.body.theme;
-  if(g&&['radium','cyan','violet','amber','rose'].includes(g)){
-    req.user.settings={...(req.user.settings||{}),glow:g};
-  }
+  const l=req.body.logo;
+  const next={...(req.user.settings||{})};
+  if(g&&['radium','cyan','violet','amber','rose'].includes(g))next.glow=g;
+  if(l&&['radium','cyan','violet','amber','rose'].includes(l))next.logo=l;
+  req.user.settings=next;
   await req.user.save();
   res.json(meView(req.user));
 }));
