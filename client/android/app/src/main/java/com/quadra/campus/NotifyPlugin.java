@@ -74,6 +74,16 @@ public class NotifyPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void saveToken(PluginCall call) {
+        String token = call.getString("token", "");
+        Context ctx = getContext();
+        ctx.getSharedPreferences("quadra_prefs", Context.MODE_PRIVATE)
+            .edit().putString("token", token == null ? "" : token).apply();
+        NotifJobService.scheduleNext(ctx);
+        call.resolve();
+    }
+
+    @PluginMethod
     public void show(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

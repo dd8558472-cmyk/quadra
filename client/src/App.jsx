@@ -1228,6 +1228,7 @@ export default function App(){
   const seenNotifs=useRef(new Set());
   const notifInit=useRef(false);
   useEffect(()=>{
+    try{getNativeNotify()?.saveToken?.({token:token||''});}catch{}
     if(!token){notifInit.current=false;seenNotifs.current.clear();return;}
     const poll=()=>{
       api('/notifications','GET',null,token).then(d=>{
