@@ -68,6 +68,7 @@ public class NotifyPlugin extends Plugin {
     private void permCallback(PluginCall call) {
         boolean granted = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        if (granted) NotifForegroundService.syncState(getContext());
         JSObject res = new JSObject();
         res.put("status", granted ? "granted" : "denied");
         call.resolve(res);
@@ -80,6 +81,7 @@ public class NotifyPlugin extends Plugin {
         ctx.getSharedPreferences("quadra_prefs", Context.MODE_PRIVATE)
             .edit().putString("token", token == null ? "" : token).apply();
         NotifJobService.scheduleNext(ctx);
+        NotifForegroundService.syncState(ctx);
         call.resolve();
     }
 
