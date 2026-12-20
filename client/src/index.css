@@ -46,7 +46,8 @@ html,body{
   background-attachment:fixed;transition:background-color .2s,color .2s;
   touch-action:pan-y;overscroll-behavior-x:none;
 }
-.shell,.main,.settings,.profile,.notifs,.search,.feed,.stories,.feed-bar,.set-card{min-width:0;max-width:100%}
+.shell,.main,.settings,.profile,.notifs,.search,.feed,.stories,.feed-bar,.set-card,.card,form,label{min-width:0;max-width:100%}
+.set-card>*{min-width:0;max-width:100%}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}

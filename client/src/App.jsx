@@ -1225,24 +1225,16 @@ export default function App(){
     if(token&&!me)api('/me','GET',null,token).then(setMe).catch(x=>x.status===401&&logout());
   },[token]);
 
-  const seenNotifs=useRef(new Set());
-  const notifInit=useRef(false);
   useEffect(()=>{
     try{getNativeNotify()?.saveToken?.({token:token||''});}catch{}
-    if(!token){notifInit.current=false;seenNotifs.current.clear();return;}
+    if(!token)return;
     const poll=()=>{
       api('/notifications','GET',null,token).then(d=>{
         setUnread(d.unread);
-        const items=d.items||[];
-        if(!notifInit.current){
-          items.forEach(x=>seenNotifs.current.add(x.id));
-          notifInit.current=true;
-          return;
-        }
-        const fresh=items.filter(x=>!x.read&&!seenNotifs.current.has(x.id));
-        items.forEach(x=>seenNotifs.current.add(x.id));
-        if(fresh.length){
-          const top=fresh[0];
+        const top=(d.items||[]).find(x=>!x.read);
+        const lastAlerted=localStorage.getItem('cg_last_alert');
+        if(top&&top.id!==lastAlerted){
+          localStorage.setItem('cg_last_alert',top.id);
           const who=top.actor?.username||'Someone';
           const msg=top.type==='like'?`${who} liked your post`
             :top.type==='comment'?`${who} commented: "${top.text}"`
