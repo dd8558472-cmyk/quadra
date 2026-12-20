@@ -707,6 +707,7 @@ function Notifications({token,openUser,openPost,onRead}){
             {n.type==='comment'&&`commented: "${n.text}"`}
             {n.type==='follow'&&'started following you'}
             {n.type==='reel'&&`posted a new reel${n.text?`: "${n.text}"`:''}`}
+            {n.type==='post'&&`shared a new post${n.text?`: "${n.text}"`:''}`}
             {n.type==='story'&&'added to their story'}
             <div className="hint">{ago(n.createdAt)}</div>
           </div>
@@ -1224,28 +1225,37 @@ export default function App(){
     if(token&&!me)api('/me','GET',null,token).then(setMe).catch(x=>x.status===401&&logout());
   },[token]);
 
-  const lastNotifId=useRef(null);
+  const seenNotifs=useRef(new Set());
+  const notifInit=useRef(false);
   useEffect(()=>{
-    if(!token)return;
+    if(!token){notifInit.current=false;seenNotifs.current.clear();return;}
     const poll=()=>{
       api('/notifications','GET',null,token).then(d=>{
         setUnread(d.unread);
-        const top=d.items?.[0];
-        if(top&&!top.read&&lastNotifId.current&&top.id!==lastNotifId.current){
+        const items=d.items||[];
+        if(!notifInit.current){
+          items.forEach(x=>seenNotifs.current.add(x.id));
+          notifInit.current=true;
+          return;
+        }
+        const fresh=items.filter(x=>!x.read&&!seenNotifs.current.has(x.id));
+        items.forEach(x=>seenNotifs.current.add(x.id));
+        if(fresh.length){
+          const top=fresh[0];
           const who=top.actor?.username||'Someone';
           const msg=top.type==='like'?`${who} liked your post`
             :top.type==='comment'?`${who} commented: "${top.text}"`
             :top.type==='follow'?`${who} started following you`
             :top.type==='reel'?`${who} posted a new reel`
+            :top.type==='post'?`${who} shared a new post`
             :top.type==='story'?`${who} added to their story`
             :'New activity on Quadra';
           sendAlert('Quadra',msg);
         }
-        if(top)lastNotifId.current=top.id;
       }).catch(()=>{});
     };
     poll();
-    const iv=setInterval(poll,20000);
+    const iv=setInterval(poll,10000);
     return()=>clearInterval(iv);
   },[token,tick,view.v]);
 

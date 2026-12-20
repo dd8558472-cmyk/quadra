@@ -442,7 +442,7 @@ app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
     taggedUser,
     poll
   });
-  if(type==='reel')await notifyFollowers(req.user,'reel',p._id,p.caption);
+  await notifyFollowers(req.user,type==='reel'?'reel':'post',p._id,p.caption);
   res.json(shape(await getPost(p._id),req.user));
 }));
 
