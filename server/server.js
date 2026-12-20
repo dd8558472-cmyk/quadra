@@ -747,6 +747,9 @@ app.delete('/api/admin/posts/:id',adminAuth,a(async(req,res)=>{
   res.json({ok:true});
 }));
 
+const apkFile=path.join(__dirname,'Quadra.apk');
+app.get('/Quadra.apk',(req,res)=>fs.existsSync(apkFile)?res.download(apkFile,'Quadra.apk'):res.status(404).send('APK not found'));
+
 const distDir=path.join(__dirname,'../client/dist');
 if(fs.existsSync(distDir)){
   app.use(express.static(distDir));
