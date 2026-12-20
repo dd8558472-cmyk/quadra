@@ -1235,15 +1235,17 @@ export default function App(){
         const lastAlerted=localStorage.getItem('cg_last_alert');
         if(top&&top.id!==lastAlerted){
           localStorage.setItem('cg_last_alert',top.id);
-          const who=top.actor?.username||'Someone';
-          const msg=top.type==='like'?`${who} liked your post`
-            :top.type==='comment'?`${who} commented: "${top.text}"`
-            :top.type==='follow'?`${who} started following you`
-            :top.type==='reel'?`${who} posted a new reel`
-            :top.type==='post'?`${who} shared a new post`
-            :top.type==='story'?`${who} added to their story`
-            :'New activity on Quadra';
-          sendAlert('Quadra',msg);
+          if(document.hidden){
+            const who=top.actor?.username||'Someone';
+            const msg=top.type==='like'?`${who} liked your post`
+              :top.type==='comment'?`${who} commented: "${top.text}"`
+              :top.type==='follow'?`${who} started following you`
+              :top.type==='reel'?`${who} posted a new reel`
+              :top.type==='post'?`${who} shared a new post`
+              :top.type==='story'?`${who} added to their story`
+              :'New activity on Quadra';
+            sendAlert('Quadra',msg);
+          }
         }
       }).catch(()=>{});
     };
