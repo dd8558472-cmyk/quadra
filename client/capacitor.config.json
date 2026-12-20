@@ -1,0 +1,9 @@
+{
+  "appId": "com.quadra.campus",
+  "appName": "Quadra",
+  "webDir": "dist",
+  "server": {
+    "url": "https://campusgram-production.up.railway.app",
+    "androidScheme": "https"
+  }
+}
