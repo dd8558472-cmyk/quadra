@@ -71,7 +71,7 @@ const upload=multer({
 });
 const SECRET=process.env.JWT_SECRET||'dev-secret';
 const ADMIN_KEY=process.env.ADMIN_KEY||'quadra-admin-2026';
-const CATEGORIES=['General','Events','Clubs','Study & Notes','Art & Design','Memes','Shoutouts'];
+const CATEGORIES=['General','Art & Design','Photography','Music','Tech','Memes','Lifestyle'];
 
 const SiteConfig=mongoose.model('SiteConfig',new mongoose.Schema({
   key:{type:String,unique:true,default:'main'},
@@ -252,18 +252,12 @@ const getStorageStats=()=>{
 };
 
 app.post('/api/auth/register',authLimit,a(async(req,res)=>{
-  const {password='',name='',department='',year='',role='student'}=req.body,email=(req.body.email||'').trim().toLowerCase(),username=(req.body.username||'').trim().toLowerCase();
+  const {password='',name=''}=req.body,email=(req.body.email||'').trim().toLowerCase(),username=(req.body.username||'').trim().toLowerCase();
   if(!/^\S+@\S+\.\S+$/.test(email))return err(res,400,'Enter a valid email');
   if(!/^[a-z0-9_.]{3,20}$/.test(username))return err(res,400,'Username: 3 to 20 letters, numbers, dots or underscores');
   if(password.length<6||password.length>100)return err(res,400,'Password must be 6 to 100 characters');
-  const safeRole=['student','teacher','principal'].includes(role)?role:'student';
-  if(safeRole==='principal'&&await User.exists({role:'principal'})){
-    return err(res,400,'A Principal account already exists.');
-  }
   const u=await User.create({
-    email,username,college:'global',name:name.trim()||username,role:safeRole,
-    department:String(department).trim().slice(0,50),
-    year:String(year).trim().slice(0,20),
+    email,username,college:'global',name:name.trim()||username,role:'student',
     hash:await bcrypt.hash(password,10)
   });
   res.json({token:sign(u),user:meView(u)});

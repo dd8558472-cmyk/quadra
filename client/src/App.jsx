@@ -22,8 +22,8 @@ const P={
   eye:'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   star:'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z'
 };
-const CATEGORIES=['All','Announcements','General','Events','Clubs','Study & Notes','Art & Design','Memes','Shoutouts'];
-const POST_CATS=CATEGORIES.slice(2);
+const CATEGORIES=['All','General','Art & Design','Photography','Music','Tech','Memes','Lifestyle'];
+const POST_CATS=CATEGORIES.slice(1);
 const FREE_MODES=[
   {id:'light',name:'Light Mode'},
   {id:'dark',name:'Dark Mode'}
@@ -99,11 +99,6 @@ const Logo=({logoId='default',extraLogos=[]})=>(
     Quadra
   </div>
 );
-const RoleBadge=({role})=>role==='principal'
-  ?<span className="role-badge principal">Principal</span>
-  :role==='teacher'
-  ?<span className="role-badge teacher">Teacher</span>
-  :null;
 
 function Modal({open,onClose,labelledBy,children}){
   const ref=useRef();
@@ -140,7 +135,7 @@ function Modal({open,onClose,labelledBy,children}){
 
 function Auth({onAuth}){
   const [mode,setMode]=useState('register');
-  const [f,setF]=useState({email:'',password:'',username:'',name:'',department:'',year:'',role:'student'});
+  const [f,setF]=useState({email:'',password:'',username:'',name:''});
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const set=k=>e=>setF({...f,[k]:e.target.value});
@@ -168,20 +163,9 @@ function Auth({onAuth}){
         <label>Email<input type="email" required value={f.email} onChange={set('email')} placeholder="you@email.com"/></label>
         {mode==='register'&&<>
           <div className="row-2">
-            <label>Full name<input value={f.name} onChange={set('name')} placeholder="Vishwa"/></label>
-            <label>Username<input required value={f.username} onChange={set('username')} placeholder="vishwa.dev"/></label>
+            <label>Full name<input value={f.name} onChange={set('name')} placeholder="Your name"/></label>
+            <label>Username<input required value={f.username} onChange={set('username')} placeholder="your.handle"/></label>
           </div>
-          <div className="row-2">
-            <label>Department (optional)<input value={f.department} onChange={set('department')} placeholder="Computer Science"/></label>
-            <label>Batch / Year (optional)<input value={f.year} onChange={set('year')} placeholder="2027"/></label>
-          </div>
-          <label>I am a
-            <select value={f.role} onChange={set('role')}>
-              <option value="student">Student</option>
-              <option value="teacher">Teacher / Faculty</option>
-              <option value="principal">Principal</option>
-            </select>
-          </label>
         </>}
         <label>Password<input type="password" required value={f.password} onChange={set('password')} placeholder="At least 6 characters"/></label>
         {error&&<p className="error" role="alert">{error}</p>}
@@ -201,7 +185,7 @@ function StoriesBar({stories,me,onOpenStory,onAddStory}){
     if(!seen.has(s.author.username)){seen.add(s.author.username);byAuthor.push(s);}
   }
   return(
-    <div className="card stories" aria-label="Campus stories">
+    <div className="card stories" aria-label="Stories">
       <button type="button" className="story-btn" onClick={onAddStory}>
         <span className="story-ring add"><Avatar u={me} s={54}/><span className="story-plus">+</span></span>
         <span>Your story</span>
@@ -227,22 +211,14 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
     e.preventDefault();
     if(c.trim()&&await act(`/posts/${p.id}/comments`,'POST',{text:c}))setC('');
   };
-  const sub=[p.author.department,p.author.year].filter(Boolean).join(' · ');
   return(
-    <article className={'card post'+(p.isAnnouncement?' announcement':'')}>
-      {(p.isAnnouncement||p.pinned)&&(
-        <div className="pin-banner">
-          <span>{p.isAnnouncement?'Official Announcement':'Pinned Post'}</span>
-          {p.pinned&&<span>Pinned</span>}
-        </div>
-      )}
+    <article className="card post">
       <header>
         <button className="who" onClick={()=>openUser(p.author.username)}>
           <Avatar u={p.author}/>
           <span>
-            <b>{p.author.username}</b><RoleBadge role={p.author.role}/>
+            <b>{p.author.username}</b>
             {p.isFavAuthor&&<span className="fav-badge">★ Fav</span>}
-            {sub&&<span className="post-sub">{sub}</span>}
           </span>
         </button>
         <div className="post-meta">
@@ -284,10 +260,7 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
         </button>
         {p.type==='reel'&&<span className="views-pill" title="Views"><Icon n="eye" s={16}/>{p.views||0}</span>}
         <span className="grow"/>
-        {p.canPin&&<button className={'ic'+(p.pinned?' saved':'')} aria-label={p.pinned?'Unpin post':'Pin post'} title={p.pinned?'Unpin':'Pin to top'} onClick={()=>act(`/posts/${p.id}/pin`)}>
-          <Icon n="pin" fill={p.pinned}/>
-        </button>}
-        {p.canModerate&&<button className="ic" aria-label="Delete post" title="Delete post" onClick={async()=>{if(await act(`/posts/${p.id}`,'DELETE')){onDeleted?.();flash('Post deleted');}}}>
+        {p.mine&&<button className="ic" aria-label="Delete post" title="Delete post" onClick={async()=>{if(await act(`/posts/${p.id}`,'DELETE')){onDeleted?.();flash('Post deleted');}}}>
           <Icon n="trash"/>
         </button>}
       </div>
@@ -388,7 +361,7 @@ function Feed({type,token,me,flash,openUser,openPost,onAddStory,onOpenStory}){
         </div>
       </div>
       {!posts?<p className="empty">Loading feed...</p>:!posts.length?(
-        <p className="empty">Nothing here yet. Tap Create to share a photo, reel, or campus poll!</p>
+        <p className="empty">Nothing here yet. Tap Create to share a photo, reel, or poll!</p>
       ):(
         <section className="feed">
           {posts.map(p=><PostCard key={p.id} p={p} token={token} refresh={load} flash={flash} openUser={openUser}/>)}
@@ -405,36 +378,28 @@ function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
   const [hasPoll,setHasPoll]=useState(false);
   const [question,setQuestion]=useState('');
   const [opts,setOpts]=useState(['','']);
-  const [isAnnouncement,setIsAnnouncement]=useState(false);
-  const [pinned,setPinned]=useState(false);
   const [taggedUser,setTaggedUser]=useState('');
   const [busy,setBusy]=useState(false);
   const prev=file?URL.createObjectURL(file):null;
-  const isStaff=['teacher','principal'].includes(me?.role);
 
-  const reset=()=>{setFile(null);setCaption('');setCategory('General');setHasPoll(false);setQuestion('');setOpts(['','']);setIsAnnouncement(false);setPinned(false);setTaggedUser('');};
+  const reset=()=>{setFile(null);setCaption('');setCategory('General');setHasPoll(false);setQuestion('');setOpts(['','']);setTaggedUser('');};
   const close=()=>{reset();onClose();};
 
   const share=async e=>{
     e.preventDefault();
-    if(!file&&!hasPoll&&!isAnnouncement)return flash('Choose a photo/video or add a poll');
-    if(isAnnouncement&&!caption.trim()&&!file)return flash('Write an announcement message or attach media');
+    if(!file&&!hasPoll)return flash('Choose a photo/video or add a poll');
     const fd=new FormData();
     if(file)fd.append('media',file);
     fd.append('caption',caption);
     fd.append('category',category);
     if(taggedUser.trim())fd.append('taggedUser',taggedUser.trim());
-    if(isStaff){
-      fd.append('isAnnouncement',String(isAnnouncement));
-      fd.append('pinned',String(pinned));
-    }
     if(hasPoll){
       const cleanOpts=opts.map(o=>o.trim()).filter(Boolean);
       if(!question.trim()||cleanOpts.length<2)return flash('Poll needs a question and at least 2 options');
       fd.append('poll',JSON.stringify({question:question.trim(),options:cleanOpts}));
     }
     setBusy(true);
-    try{await api('/posts','POST',fd,token);flash('Shared with your campus');reset();onDone();}
+    try{await api('/posts','POST',fd,token);flash('Shared on Quadra');reset();onDone();}
     catch(x){flash(x.message);}
     setBusy(false);
   };
@@ -443,7 +408,7 @@ function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
     <Modal open={open} onClose={close} labelledBy="create-title">
       <form className="card modal" onSubmit={share}>
         <header>
-          <h1 id="create-title">New campus post</h1>
+          <h1 id="create-title">New post</h1>
           <button type="button" className="ic" aria-label="Close" onClick={close}><Icon n="close"/></button>
         </header>
         {prev?(file.type.startsWith('video')?<video src={prev} controls/>:<img src={prev} alt="Preview"/>):(
@@ -467,23 +432,11 @@ function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
         </div>
         {hasPoll&&(
           <div className="poll-build">
-            <input value={question} maxLength={120} onChange={e=>setQuestion(e.target.value)} placeholder="Ask your campus a question..."/>
+            <input value={question} maxLength={120} onChange={e=>setQuestion(e.target.value)} placeholder="Ask a question..."/>
             {opts.map((o,i)=>(
               <input key={i} value={o} maxLength={60} onChange={e=>{const n=[...opts];n[i]=e.target.value;setOpts(n);}} placeholder={`Option ${i+1}`}/>
             ))}
             {opts.length<4&&<button type="button" className="link" onClick={()=>setOpts([...opts,''])}>+ Add option</button>}
-          </div>
-        )}
-        {isStaff&&(
-          <div className="poll-build">
-            <div className="row-between">
-              <div><b>Official Announcement</b><small>Highlight for all students in {me.college}</small></div>
-              <Toggle checked={isAnnouncement} label="Official Announcement" onChange={setIsAnnouncement}/>
-            </div>
-            <div className="row-between">
-              <div><b>Pin to top of feed</b><small>Keep this post at the top of the campus feed</small></div>
-              <Toggle checked={pinned} label="Pin to top" onChange={setPinned}/>
-            </div>
           </div>
         )}
         {stickers.length>0&&(
@@ -499,7 +452,7 @@ function CreateModal({open,me,token,onClose,onDone,flash,stickers=[]}){
           </div>
         )}
         <label>Tag Favorite Person (optional)<input value={taggedUser} maxLength={25} onChange={e=>setTaggedUser(e.target.value)} placeholder="@username"/></label>
-        <textarea value={caption} maxLength={300} onChange={e=>setCaption(e.target.value)} placeholder={isAnnouncement?'Write your official announcement...':'Write a caption...'} aria-label="Caption"/>
+        <textarea value={caption} maxLength={300} onChange={e=>setCaption(e.target.value)} placeholder="Write a caption..." aria-label="Caption"/>
         <button className="btn" disabled={busy}>{busy?'Sharing...':'Share'}</button>
       </form>
     </Modal>
@@ -527,7 +480,7 @@ function CreateStoryModal({open,token,onClose,onDone,flash}){
     <Modal open={open} onClose={close} labelledBy="story-title">
       <form className="card modal" onSubmit={submit}>
         <header>
-          <h1 id="story-title">Add to campus story</h1>
+          <h1 id="story-title">Add to story</h1>
           <button type="button" className="ic" aria-label="Close" onClick={close}><Icon n="close"/></button>
         </header>
         {prev?(file.type.startsWith('video')?<video src={prev} controls/>:<img src={prev} alt="Story preview"/>):(
@@ -558,7 +511,7 @@ function StoryViewerModal({story,token,onClose,onDeleted,flash}){
         <div className="story-view">
           {/\.(mp4|webm|mov)$/i.test(story.media)
             ?<video src={mediaUrl(story.media)} autoPlay controls playsInline/>
-            :<img src={mediaUrl(story.media)} alt={story.caption||'Campus story'}/>}
+            :<img src={mediaUrl(story.media)} alt={story.caption||'Story'}/>}
           <div className="story-top">
             <div className="who"><Avatar u={story.author} s={32}/><b id="story-author">{story.author.username}</b><small>{ago(story.createdAt)}</small></div>
             <div style={{display:'flex',alignItems:'center'}}>
@@ -599,9 +552,8 @@ function Profile({username,token,flash,openPost,onOpenSettings}){
       <div className="card p-head">
         <Avatar u={u} s={96}/>
         <div>
-          <h2>{u.username}<RoleBadge role={u.role}/>{u.isFavorite&&<span className="fav-badge">★ Fav</span>}</h2>
+          <h2>{u.username}{u.isFavorite&&<span className="fav-badge">★ Fav</span>}</h2>
           <p className="p-name">{u.name}</p>
-          {(u.department||u.year)&&<p className="acad">{[u.department,u.year&&`Class of ${u.year}`].filter(Boolean).join(' · ')}</p>}
           {u.bio&&<p>{u.bio}</p>}
           {u.interests?.length>0&&(
             <div className="tags">{u.interests.map((t,i)=><span key={i} className="tag">{t}</span>)}</div>
@@ -637,7 +589,7 @@ function Profile({username,token,flash,openPost,onOpenSettings}){
                 ?(p.type==='reel'
                   ?<><video src={mediaUrl(p.media)+'#t=0.5'} preload="metadata" muted/><span className="badge"><Icon n="play" s={16} fill/></span></>
                   :<img src={mediaUrl(p.media)} alt="" loading="lazy"/>)
-                :<div className="tile-poll">{p.poll?.question||'Campus Poll'}</div>}
+                :<div className="tile-poll">{p.poll?.question||'Poll'}</div>}
             </button>
           ))}
         </div>
@@ -655,21 +607,21 @@ function Search({token,openUser}){
   },[q,token]);
   return(
     <section className="search">
-      <input className="card" autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="Search classmates by name, username, or department" aria-label="Search people"/>
+      <input className="card" autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="Search people by name or username" aria-label="Search people"/>
       <p className="subhead">{q.trim()?'Search results':'People on Quadra'}</p>
       {r.map(u=>(
         <button key={u.username} className="card who row" onClick={()=>openUser(u.username)}>
           <div className="who">
             <Avatar u={u}/>
             <span>
-              <b>{u.username}</b><RoleBadge role={u.role}/>
-              <small>{[u.name,u.department,u.year].filter(Boolean).join(' · ')}</small>
+              <b>{u.username}</b>
+              <small>{u.name}</small>
             </span>
           </div>
           <span className="cat-badge">View</span>
         </button>
       ))}
-      {!r.length&&<p className="empty">No classmates found.</p>}
+      {!r.length&&<p className="empty">No users found.</p>}
     </section>
   );
 }
@@ -699,78 +651,6 @@ function Notifications({token,openUser,openPost,onRead}){
           </div>
         </button>
       ))}
-    </section>
-  );
-}
-
-function CampusAdmin({me,token,openUser,flash}){
-  const [data,setData]=useState(null);
-  const load=useCallback(()=>api('/campus/admin','GET',null,token).then(setData).catch(x=>flash(x.message)),[token]);
-  useEffect(()=>{load();},[load]);
-
-  const setRole=async(username,role)=>{
-    try{await api(`/campus/users/${username}/role`,'PUT',{role},token);flash(`Updated @${username} to ${role}`);load();}
-    catch(x){flash(x.message);}
-  };
-
-  const runCleanup=async()=>{
-    try{
-      const r=await api('/campus/cleanup','POST',{days:90},token);
-      flash(`Cleaned ${r.postsRemoved} old posts & ${r.filesRemoved} unused files`);
-      load();
-    }catch(x){flash(x.message);}
-  };
-
-  if(!data)return <p className="empty">Loading campus dashboard...</p>;
-  const {stats,members}=data;
-  return(
-    <section className="settings">
-      <h2>Campus {me.role==='principal'?'Principal':'Faculty'} Dashboard</h2>
-      <div className="admin-stats">
-        <div className="stat-box"><b>{stats.totalUsers}</b><span>Total Members</span></div>
-        <div className="stat-box"><b>{stats.students}</b><span>Students</span></div>
-        <div className="stat-box"><b>{stats.teachers}</b><span>Teachers</span></div>
-        <div className="stat-box"><b>{stats.totalPosts}</b><span>Posts</span></div>
-        <div className="stat-box"><b>{stats.announcements}</b><span>Announcements</span></div>
-        <div className="stat-box"><b>{stats.storageMB} MB</b><span>Media ({stats.fileCount} files)</span></div>
-      </div>
-
-      {me.role==='principal'&&(
-        <div className="card set-card row-between">
-          <div>
-            <h3>Storage &amp; Database Maintenance</h3>
-            <small>Expired stories &amp; old notifications auto-delete. You can also clear non-pinned posts older than 90 days.</small>
-          </div>
-          <button type="button" className="btn small ghost" onClick={runCleanup}>Clean up 90d+ posts</button>
-        </div>
-      )}
-
-      <div className="card set-card">
-        <h3>{me.role==='principal'?'Manage College Members & Roles':'College Directory'}</h3>
-        <p className="hint">
-          {me.role==='principal'
-            ?'As Principal, you can assign Teacher or Principal roles and moderate any post or story in your college.'
-            :'As Faculty, you can post Official Announcements, pin important updates, and moderate student posts.'}
-        </p>
-        {members.map(m=>(
-          <div key={m.username} className="member-row">
-            <button type="button" className="who" onClick={()=>openUser(m.username)}>
-              <Avatar u={m} s={36}/>
-              <span>
-                <b>{m.username}</b><RoleBadge role={m.role}/>
-                <span className="post-sub">{[m.name,m.department,m.year].filter(Boolean).join(' · ')}</span>
-              </span>
-            </button>
-            {me.role==='principal'&&m.username!==me.username&&(
-              <select style={{width:'auto'}} value={m.role} aria-label={`Role for ${m.username}`} onChange={e=>setRole(m.username,e.target.value)}>
-                <option value="student">Student</option>
-                <option value="teacher">Teacher</option>
-                <option value="principal">Principal</option>
-              </select>
-            )}
-          </div>
-        ))}
-      </div>
     </section>
   );
 }
@@ -1001,11 +881,10 @@ function AdminPortal({flash}){
 
 function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
   const [prof,setProf]=useState({
-    name:me?.name||'',username:me?.username||'',bio:me?.bio||'',
-    department:me?.department||'',year:me?.year||'',interests:(me?.interests||[]).join(', ')
+    name:me?.name||'',username:me?.username||'',bio:me?.bio||'',interests:(me?.interests||[]).join(', ')
   });
   const [avatar,setAvatar]=useState(null);
-  const [prefs,setPrefs]=useState(me?.settings||{theme:'dark',glow:'default',logo:'default',defaultFeed:'all',showAcademic:true,mutedReels:true});
+  const [prefs,setPrefs]=useState(me?.settings||{theme:'dark',glow:'default',logo:'default',defaultFeed:'all',mutedReels:true});
   const [pw,setPw]=useState({currentPassword:'',newPassword:''});
   const [busy,setBusy]=useState(false);
   const [updateInfo,setUpdateInfo]=useState(null);
@@ -1084,7 +963,7 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
           ))}
         </div>
         <div className="row-between">
-          <div><b>App Logo (Cartoon Mascots &amp; Glow)</b><small>Classic &amp; 8 Cartoon Mascots are free for all students</small></div>
+          <div><b>App Logo (Cartoon Mascots &amp; Glow)</b><small>Classic &amp; 8 Cartoon Mascots are free for everyone</small></div>
         </div>
         <div className="theme-grid">
           {[...LOGO_MODES,...(config?.extraLogos||[])].map(l=>{
@@ -1102,7 +981,7 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
         <div className="row-between">
           <div><b>Default home feed</b><small>Choose what loads first when you open Home</small></div>
           <select style={{width:'auto'}} value={prefs.defaultFeed} onChange={e=>updatePref({...prefs,defaultFeed:e.target.value})}>
-            <option value="all">All Campus</option>
+            <option value="all">All Posts</option>
             <option value="following">Following Only</option>
           </select>
         </div>
@@ -1113,28 +992,16 @@ function Settings({me,token,onMe,flash,logout,onUpgrade,config}){
       </div>
 
       <form className="card set-card" onSubmit={saveProfile}>
-        <h3>Profile &amp; Campus Identity</h3>
+        <h3>Profile</h3>
         <div className="row-2">
           <label>Full name<input value={prof.name} onChange={e=>setProf({...prof,name:e.target.value})} maxLength={40}/></label>
           <label>Username<input value={prof.username} onChange={e=>setProf({...prof,username:e.target.value})} maxLength={20}/></label>
         </div>
-        <div className="row-2">
-          <label>Department / Major<input value={prof.department} onChange={e=>setProf({...prof,department:e.target.value})} placeholder="e.g. Computer Science"/></label>
-          <label>Graduation Year<input value={prof.year} onChange={e=>setProf({...prof,year:e.target.value})} placeholder="e.g. 2027"/></label>
-        </div>
-        <label>Clubs &amp; Interests (comma separated)<input value={prof.interests} onChange={e=>setProf({...prof,interests:e.target.value})} placeholder="Robotics, Photography, Cricket"/></label>
+        <label>Interests &amp; Hobbies (comma separated)<input value={prof.interests} onChange={e=>setProf({...prof,interests:e.target.value})} placeholder="Photography, Music, Gaming"/></label>
         <label>Bio<textarea value={prof.bio} onChange={e=>setProf({...prof,bio:e.target.value})} maxLength={150}/></label>
         <label>Change profile photo<input type="file" accept="image/*" onChange={e=>setAvatar(e.target.files[0])}/></label>
         <div><button className="btn small" disabled={busy}>{busy?'Saving...':'Save profile'}</button></div>
       </form>
-
-      <div className="card set-card">
-        <h3>Privacy</h3>
-        <div className="row-between">
-          <div><b>Show department, year &amp; interests</b><small>Let classmates see your academic info on your profile</small></div>
-          <Toggle checked={prefs.showAcademic} label="Show academic info" onChange={v=>updatePref({...prefs,showAcademic:v})}/>
-        </div>
-      </div>
 
       <form className="card set-card" onSubmit={changePassword}>
         <h3>Change Password</h3>
@@ -1242,13 +1109,11 @@ export default function App(){
   };
 
   if(!token)return <Auth onAuth={onAuth}/>;
-  const isStaff=['teacher','principal'].includes(me?.role);
   const nav=[
     ['home','home','Home'],
     ['reels','reels','Reels'],
     ['search','search','Explore'],
-    ['notifs','bell','Activity',unread],
-    ...(isStaff?[['admin','shield',me?.role==='principal'?'Principal':'Faculty']]:[])
+    ['notifs','bell','Activity',unread]
   ];
 
   return(
@@ -1293,7 +1158,6 @@ export default function App(){
         {view.v==='reels'&&<Feed type="reel" token={token} me={me} flash={flash} openUser={openUser} openPost={openPost}/>}
         {view.v==='search'&&<Search token={token} openUser={openUser}/>}
         {view.v==='notifs'&&<Notifications token={token} openUser={openUser} openPost={openPost} onRead={()=>setUnread(0)}/>}
-        {view.v==='admin'&&isStaff&&<CampusAdmin me={me} token={token} openUser={openUser} flash={flash}/>}
         {view.v==='profile'&&<Profile username={view.u} token={token} flash={flash} openPost={openPost} onOpenSettings={()=>setView({v:'settings'})}/>}
         {view.v==='settings'&&me&&<Settings me={me} token={token} onMe={setMe} flash={flash} logout={logout} onUpgrade={req=>setUpgradeReq(req)} config={config}/>}
       </main>
