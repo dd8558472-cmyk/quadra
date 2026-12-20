@@ -1,9 +1,10 @@
 require('dotenv').config();
 const express=require('express'),mongoose=require('mongoose'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),cors=require('cors'),multer=require('multer'),path=require('path'),fs=require('fs');
 const app=express();app.use(cors(),express.json());
-fs.mkdirSync('uploads',{recursive:true});app.use('/uploads',express.static('uploads'));
+const uploadsDir=path.join(__dirname,'uploads');
+fs.mkdirSync(uploadsDir,{recursive:true});app.use('/uploads',express.static(uploadsDir));
 const upload=multer({
-  storage:multer.diskStorage({destination:'uploads',filename:(r,f,cb)=>cb(null,Date.now()+'-'+Math.round(Math.random()*1e6)+path.extname(f.originalname))}),
+  storage:multer.diskStorage({destination:uploadsDir,filename:(r,f,cb)=>cb(null,Date.now()+'-'+Math.round(Math.random()*1e6)+path.extname(f.originalname))}),
   limits:{fileSize:25*1024*1024},fileFilter:(r,f,cb)=>cb(null,/^(image|video)\//.test(f.mimetype))});
 const SECRET=process.env.JWT_SECRET||'dev-secret';
 const FREE=['gmail.com','yahoo.com','outlook.com','hotmail.com','icloud.com','proton.me'];
@@ -129,12 +130,12 @@ const cleanupUploads=async()=>{
       ...posts.map(p=>p.media),
       ...stories.map(s=>s.media)
     ].filter(Boolean));
-    const files=fs.readdirSync('uploads');
+    const files=fs.readdirSync(uploadsDir);
     const cutoff=Date.now()-5*60*1000;
     let removed=0;
     for(const f of files){
       if(!keep.has(f)){
-        const full=path.join('uploads',f);
+        const full=path.join(uploadsDir,f);
         const st=fs.statSync(full);
         if(st.mtimeMs<cutoff){fs.unlinkSync(full);removed++;}
       }
@@ -145,8 +146,8 @@ const cleanupUploads=async()=>{
 
 const getStorageStats=()=>{
   try{
-    const files=fs.readdirSync('uploads');
-    const bytes=files.reduce((s,f)=>s+fs.statSync(path.join('uploads',f)).size,0);
+    const files=fs.readdirSync(uploadsDir);
+    const bytes=files.reduce((s,f)=>s+fs.statSync(path.join(uploadsDir,f)).size,0);
     return{fileCount:files.length,storageMB:Number((bytes/(1024*1024)).toFixed(2))};
   }catch{return{fileCount:0,storageMB:0};}
 };
@@ -250,12 +251,12 @@ app.post('/api/posts',auth,upload.single('media'),a(async(req,res)=>{
     const since=new Date(Date.now()-86400*1000);
     const todayCount=await Post.countDocuments({author:req.user._id,createdAt:{$gte:since}});
     if(todayCount>=10){
-      if(req.file)fs.unlink(path.join('uploads',req.file.filename),()=>{});
+      if(req.file)fs.unlink(path.join(uploadsDir,req.file.filename),()=>{});
       return err(res,429,'Daily limit reached (10 posts per 24h)');
     }
   }
   if(req.file&&req.file.mimetype.startsWith('image')&&req.file.size>10*1024*1024){
-    fs.unlink(path.join('uploads',req.file.filename),()=>{});
+    fs.unlink(path.join(uploadsDir,req.file.filename),()=>{});
     return err(res,400,'Photos must be under 10 MB');
   }
   let poll=null;
@@ -334,7 +335,7 @@ app.delete('/api/posts/:id',auth,a(async(req,res)=>{
   const isOwner=String(p.author._id)===String(req.user._id);
   const canMod=req.user.role==='principal'||(req.user.role==='teacher'&&p.author.role==='student');
   if(!isOwner&&!canMod)return err(res,403,'You can only delete your own posts');
-  if(p.media)fs.unlink(path.join('uploads',p.media),()=>{});
+  if(p.media)fs.unlink(path.join(uploadsDir,p.media),()=>{});
   await p.deleteOne();res.json({ok:true});
 }));
 
@@ -370,7 +371,7 @@ app.delete('/api/stories/:id',auth,a(async(req,res)=>{
   if(!s||s.college!==req.user.college)return err(res,404,'Story not found');
   const isStaff=['teacher','principal'].includes(req.user.role);
   if(String(s.author)!==String(req.user._id)&&!isStaff)return err(res,403,'Cannot delete this story');
-  if(s.media)fs.unlink(path.join('uploads',s.media),()=>{});
+  if(s.media)fs.unlink(path.join(uploadsDir,s.media),()=>{});
   await s.deleteOne();res.json({ok:true});
 }));
 
@@ -401,7 +402,7 @@ app.post('/api/campus/cleanup',auth,a(async(req,res)=>{
   const days=Math.max(1,Number(req.body.days)||90);
   const cutoff=new Date(Date.now()-days*86400*1000);
   const oldPosts=await Post.find({college:req.user.college,pinned:false,isAnnouncement:false,createdAt:{$lt:cutoff}},'media');
-  for(const p of oldPosts){if(p.media)fs.unlink(path.join('uploads',p.media),()=>{});}
+  for(const p of oldPosts){if(p.media)fs.unlink(path.join(uploadsDir,p.media),()=>{});}
   const del=await Post.deleteMany({college:req.user.college,pinned:false,isAnnouncement:false,createdAt:{$lt:cutoff}});
   const orphansRemoved=await cleanupUploads();
   res.json({postsRemoved:del.deletedCount||0,filesRemoved:orphansRemoved});
@@ -474,10 +475,19 @@ app.get('/api/search',auth,a(async(req,res)=>{
   res.json(users.map(meView));
 }));
 
+const distDir=path.join(__dirname,'../client/dist');
+if(fs.existsSync(distDir)){
+  app.use(express.static(distDir));
+  app.get('*',(req,res,next)=>{
+    if(req.path.startsWith('/api')||req.path.startsWith('/uploads'))return next();
+    res.sendFile(path.join(distDir,'index.html'));
+  });
+}
+
 mongoose.connect(process.env.MONGO_URI||'mongodb://127.0.0.1:27017/campusgram')
   .then(()=>{
     cleanupUploads();
     setInterval(cleanupUploads,30*60*1000);
-    app.listen(process.env.PORT||5000,()=>console.log('CampusGram API running'));
+    app.listen(process.env.PORT||5000,'0.0.0.0',()=>console.log('Quadra API running'));
   })
   .catch(e=>{console.error('MongoDB connection failed:',e.message);process.exit(1);});
