@@ -103,13 +103,15 @@ const shape=(p,u)=>{
 };
 const getPost=id=>Post.findById(id).populate('author','username name avatar department year role');
 const sign=u=>jwt.sign({id:u._id},SECRET,{expiresIn:'30d'});
+const MASCOT_LOGOS=['tom','jerry','doraemon','nobita','shizuka','dekisugi','gian','suneo'];
+const ALL_LOGOS=['default',...MASCOT_LOGOS,'radium','cyan','violet','amber','rose'];
 const meView=u=>({
   username:u.username,name:u.name,college:u.college,avatar:url(u.avatar),role:u.role||'student',pro:!!u.pro,
   bio:u.bio||'',department:u.department||'',year:u.year||'',interests:u.interests||[],
   settings:{
     theme:['light','dark'].includes(u.settings?.theme)?u.settings.theme:'dark',
     glow:['default','radium','cyan','violet','amber','rose'].includes(u.settings?.glow)?u.settings.glow:'default',
-    logo:['default','radium','cyan','violet','amber','rose'].includes(u.settings?.logo)?u.settings.logo:'default',
+    logo:ALL_LOGOS.includes(u.settings?.logo)?u.settings.logo:'default',
     defaultFeed:u.settings?.defaultFeed||'all',
     showAcademic:u.settings?.showAcademic!==false,
     mutedReels:u.settings?.mutedReels!==false
@@ -204,7 +206,7 @@ app.put('/api/me',auth,upload.single('avatar'),a(async(req,res)=>{
     u.settings={
       theme:['light','dark'].includes(s.theme)?s.theme:(u.settings?.theme||'dark'),
       glow:['default',...RADIUM].includes(s.glow)?s.glow:(u.settings?.glow||'default'),
-      logo:['default',...RADIUM].includes(s.logo)?s.logo:(u.settings?.logo||'default'),
+      logo:ALL_LOGOS.includes(s.logo)?s.logo:(u.settings?.logo||'default'),
       defaultFeed:['all','following'].includes(s.defaultFeed)?s.defaultFeed:(u.settings?.defaultFeed||'all'),
       showAcademic:typeof s.showAcademic==='boolean'?s.showAcademic:(u.settings?.showAcademic!==false),
       mutedReels:typeof s.mutedReels==='boolean'?s.mutedReels:(u.settings?.mutedReels!==false)

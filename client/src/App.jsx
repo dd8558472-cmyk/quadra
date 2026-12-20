@@ -34,7 +34,21 @@ const GLOW_MODES=[
   {id:'rose',name:'Radium Pink',dot:'#FF1E56',c1:'#FF1E56',c2:'#FF00AA'}
 ];
 const ALL_MODES=[...FREE_MODES,...GLOW_MODES];
-const LOGO_MODES=[{id:'default',name:'Classic Quadra'},...GLOW_MODES.map(m=>({id:m.id,name:m.name,c1:m.c1,c2:m.c2,dot:m.dot}))];
+const MASCOT_LOGOS=[
+  {id:'tom',name:'Tom'},
+  {id:'jerry',name:'Jerry'},
+  {id:'doraemon',name:'Doraemon'},
+  {id:'nobita',name:'Nobita'},
+  {id:'shizuka',name:'Shizuka'},
+  {id:'dekisugi',name:'Dekisugi'},
+  {id:'gian',name:'Gian'},
+  {id:'suneo',name:'Suneo'}
+];
+const LOGO_MODES=[
+  {id:'default',name:'Classic Quadra',free:true},
+  ...MASCOT_LOGOS.map(m=>({...m,mascot:true,free:true})),
+  ...GLOW_MODES.map(m=>({id:m.id,name:m.name,c1:m.c1,c2:m.c2,dot:m.dot,free:false}))
+];
 
 const Icon=({n,fill,s=22})=>(
   <svg viewBox="0 0 24 24" width={s} height={s} fill={fill?'currentColor':'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -42,9 +56,13 @@ const Icon=({n,fill,s=22})=>(
   </svg>
 );
 
+const API_BASE=import.meta.env.VITE_API_URL||'';
+const mediaUrl=u=>u?(u.startsWith('http')?u:API_BASE+u):null;
+const setNativeAppIcon=id=>{try{window.Capacitor?.Plugins?.AppIcon?.setIcon?.({icon:id||'default'});}catch{}};
+
 const api=async(path,method='GET',body,token)=>{
   const f=body instanceof FormData;
-  const r=await fetch('/api'+path,{
+  const r=await fetch(API_BASE+'/api'+path,{
     method,
     body:body&&(f?body:JSON.stringify(body)),
     headers:{...(!f&&{'Content-Type':'application/json'}),...(token&&{Authorization:'Bearer '+token})}
@@ -60,10 +78,12 @@ const ago=t=>{
 };
 
 const Avatar=({u,s=36})=>u?.avatar
-  ?<img className="av" style={{width:s,height:s}} src={u.avatar} alt=""/>
+  ?<img className="av" style={{width:s,height:s}} src={mediaUrl(u.avatar)} alt=""/>
   :<span className="av ph" style={{width:s,height:s,fontSize:s*.42}}>{(u?.username||'?')[0].toUpperCase()}</span>;
 
 const LogoMark=({logoId='default',s=32})=>{
+  const mascot=MASCOT_LOGOS.find(x=>x.id===logoId);
+  if(mascot)return <img src={`/logos/${mascot.id}.jpg`} alt={mascot.name} width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
   const m=GLOW_MODES.find(x=>x.id===logoId);
   if(!m)return <img src="/quadra-logo.jpg" alt="Quadra logo" width={s} height={s} style={{borderRadius:'9px',objectFit:'cover',flex:'none'}}/>;
   const gid=`qlogo-${m.id}-${s}`;
@@ -242,8 +262,8 @@ function PostCard({p,token,refresh,openUser,flash,onDeleted}){
         </div>
       </header>
       {p.media&&(p.type==='reel'
-        ?<video src={p.media} controls loop playsInline preload="metadata"/>
-        :<img src={p.media} alt={`Post by ${p.author.username}`} loading="lazy"/>)}
+        ?<video src={mediaUrl(p.media)} controls loop playsInline preload="metadata"/>
+        :<img src={mediaUrl(p.media)} alt={`Post by ${p.author.username}`} loading="lazy"/>)}
       {!p.media&&!p.poll&&p.caption&&<div className="notice-body">{p.caption}</div>}
       {p.poll&&(
         <div className="poll">
@@ -305,7 +325,7 @@ function Reel({p,token,refresh,flash,openUser,onComment,mutedDefault}){
   const like=async()=>{try{await api(`/posts/${p.id}/like`,'POST',{},token);refresh();}catch(x){flash(x.message);}};
   return(
     <div className="reel">
-      <video ref={ref} src={p.media} loop playsInline muted={muted} onClick={e=>{const v=e.target;v.paused?v.play():v.pause();setMuted(false);}}/>
+      <video ref={ref} src={mediaUrl(p.media)} loop playsInline muted={muted} onClick={e=>{const v=e.target;v.paused?v.play():v.pause();setMuted(false);}}/>
       <div className="reel-info">
         <button className="who" onClick={()=>openUser(p.author.username)}><Avatar u={p.author} s={32}/><b>{p.author.username}</b></button>
         <p>{p.caption}</p>
@@ -515,8 +535,8 @@ function StoryViewerModal({story,token,onClose,onDeleted,flash}){
       {story&&(
         <div className="story-view">
           {/\.(mp4|webm|mov)$/i.test(story.media)
-            ?<video src={story.media} autoPlay controls playsInline/>
-            :<img src={story.media} alt={story.caption||'Campus story'}/>}
+            ?<video src={mediaUrl(story.media)} autoPlay controls playsInline/>
+            :<img src={mediaUrl(story.media)} alt={story.caption||'Campus story'}/>}
           <div className="story-top">
             <div className="who"><Avatar u={story.author} s={32}/><b id="story-author">{story.author.username}</b><small>{ago(story.createdAt)}</small></div>
             <div>
@@ -588,8 +608,8 @@ function Profile({username,token,flash,openPost,onOpenSettings}){
             <button key={p.id} className="tile" onClick={()=>openPost(p.id,load)} aria-label="Open post">
               {p.media
                 ?(p.type==='reel'
-                  ?<><video src={p.media+'#t=0.5'} preload="metadata" muted/><span className="badge"><Icon n="play" s={16} fill/></span></>
-                  :<img src={p.media} alt="" loading="lazy"/>)
+                  ?<><video src={mediaUrl(p.media)+'#t=0.5'} preload="metadata" muted/><span className="badge"><Icon n="play" s={16} fill/></span></>
+                  :<img src={mediaUrl(p.media)} alt="" loading="lazy"/>)
                 :<div className="tile-poll">{p.poll?.question||'Campus Poll'}</div>}
             </button>
           ))}
@@ -748,6 +768,7 @@ function UpgradeModal({open,pendingUpgrade,token,onClose,onUpgraded,flash}){
       const user=await api('/me/upgrade','POST',body,token);
       localStorage.setItem('cg_glow',user.settings.glow||'default');
       localStorage.setItem('cg_logo',user.settings.logo||'default');
+      if(user.settings.logo)setNativeAppIcon(user.settings.logo);
       onUpgraded(user);
       flash('Quadra Pro activated! Radium Glows & Logos unlocked');
       onClose();
@@ -806,8 +827,12 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
     localStorage.setItem('cg_theme',next.theme||'dark');
     localStorage.setItem('cg_glow',next.glow||'default');
     localStorage.setItem('cg_logo',next.logo||'default');
-    try{onMe(await api('/me','PUT',{settings:next},token));flash('Preferences saved');}
-    catch(x){flash(x.message);}
+    try{
+      const updated=await api('/me','PUT',{settings:next},token);
+      onMe(updated);
+      if(next.logo!==me?.settings?.logo)setNativeAppIcon(next.logo||'default');
+      flash('Preferences saved');
+    }catch(x){flash(x.message);}
   };
 
   const changePassword=async e=>{
@@ -845,15 +870,15 @@ function Settings({me,token,onMe,flash,logout,onUpgrade}){
           ))}
         </div>
         <div className="row-between">
-          <div><b>App Logo (Radium Glowing Logos)</b><small>{me?.pro?'Choose your glowing Quadra app icon':'Classic is free · 5 Radium Glowing Logos require Pro (₹49/mo)'}</small></div>
+          <div><b>App Logo (Cartoon Mascots &amp; Glow)</b><small>Classic &amp; 8 Cartoon Mascots are free for all students</small></div>
         </div>
         <div className="theme-grid">
           {LOGO_MODES.map(l=>{
-            const locked=l.id!=='default'&&!me?.pro;
+            const locked=!l.free&&!me?.pro;
             return(
               <button key={l.id} type="button" className={'theme-opt'+((prefs.logo||'default')===l.id?' on':'')+(locked?' locked':'')}
                 onClick={()=>locked?onUpgrade({logo:l.id}):updatePref({...prefs,logo:l.id})}>
-                <LogoMark logoId={l.id} s={26}/>
+                <LogoMark logoId={l.id} s={30}/>
                 <span>{l.name}</span>
                 {locked&&<span className="pro-tag">PRO</span>}
               </button>
