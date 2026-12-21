@@ -29,38 +29,45 @@ public class NotifForegroundService extends Service {
     private volatile boolean running = false;
 
     public static void syncState(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("quadra_prefs", Context.MODE_PRIVATE);
-        String token = sp.getString("token", "");
-        boolean granted = Build.VERSION.SDK_INT < 33 ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
-        Intent i = new Intent(ctx, NotifForegroundService.class);
-        if (token != null && !token.isEmpty() && granted) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
-            else ctx.startService(i);
-        } else {
-            ctx.stopService(i);
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences("quadra_prefs", Context.MODE_PRIVATE);
+            String token = sp.getString("token", "");
+            boolean granted = Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+            Intent i = new Intent(ctx, NotifForegroundService.class);
+            if (token != null && !token.isEmpty() && granted) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
+                else ctx.startService(i);
+            } else {
+                ctx.stopService(i);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        ensureChannels();
-        Notification fg = new NotificationCompat.Builder(this, BG_CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Quadra")
-            .setContentText("Listening for new posts & alerts")
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setSilent(true)
-            .setOngoing(true)
-            .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(FG_ID, fg, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } else {
-            startForeground(FG_ID, fg);
-        }
-        if (!running) {
-            running = true;
-            new Thread(this::loop).start();
+        try {
+            ensureChannels();
+            Notification fg = new NotificationCompat.Builder(this, BG_CHANNEL)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Quadra")
+                .setContentText("Listening for new posts & alerts")
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setSilent(true)
+                .setOngoing(true)
+                .build();
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(FG_ID, fg, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(FG_ID, fg);
+            }
+            if (!running) {
+                running = true;
+                new Thread(this::loop).start();
+            }
+        } catch (Throwable t) {
+            stopSelf();
         }
         return START_STICKY;
     }

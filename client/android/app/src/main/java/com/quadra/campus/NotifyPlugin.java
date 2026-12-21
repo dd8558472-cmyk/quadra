@@ -76,12 +76,14 @@ public class NotifyPlugin extends Plugin {
 
     @PluginMethod
     public void saveToken(PluginCall call) {
-        String token = call.getString("token", "");
-        Context ctx = getContext();
-        ctx.getSharedPreferences("quadra_prefs", Context.MODE_PRIVATE)
-            .edit().putString("token", token == null ? "" : token).apply();
-        NotifJobService.scheduleNext(ctx);
-        NotifForegroundService.syncState(ctx);
+        try {
+            String token = call.getString("token", "");
+            Context ctx = getContext();
+            ctx.getSharedPreferences("quadra_prefs", Context.MODE_PRIVATE)
+                .edit().putString("token", token == null ? "" : token).apply();
+            NotifJobService.scheduleNext(ctx);
+            NotifForegroundService.syncState(ctx);
+        } catch (Throwable ignored) {}
         call.resolve();
     }
 
